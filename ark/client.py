@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 from .errors import ArkError, explain, task_failure
@@ -208,6 +208,81 @@ class ArkClient:
         if asset_id is None or str(asset_id).strip() == "":
             raise ArkError(f"素材上传后没有拿到 id：{json.dumps(result, ensure_ascii=False)[:300]}")
         return str(asset_id)
+
+    # ── offline batches (Sand AI) ────────────────────────────────────────
+    # Batch submits a JSONL of tasks and lets the platform run them on idle
+    # capacity (1h–168h window, no SLA). It lives at the **service origin**
+    # (`/v2/batches`), next to `/v1/assets`, not under the Ark-compatible prefix.
+
+    def _auth_headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        headers = dict(extra or {})
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        return headers
+
+    def _batch_url(self, suffix: str = "") -> str:
+        return f"{self.asset_origin()}/v2/batches{suffix}"
+
+    def create_batch(
+        self,
+        jsonl: bytes,
+        *,
+        filename: str = "input.jsonl",
+        completion_window: str = "72h",
+        idempotency_key: str | None = None,
+        timeout: float = 600.0,
+    ) -> dict:
+        """Upload one JSONL and open a batch; returns its id/status/progress stub.
+
+        `Idempotency-Key` matters here: a lost response would otherwise make a
+        caller open (and get billed for) a second identical batch.
+        """
+        boundary = "----arkflex" + uuid4().hex
+        body = build_multipart(
+            {"completionWindow": completion_window},
+            [(filename, jsonl, "application/x-ndjson")],
+            boundary,
+            field="file",
+        )
+        url = self._batch_url()
+        headers = self._auth_headers(
+            {
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+                "Accept": "application/json",
+            }
+        )
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
+        return self._send(urllib.request.Request(url, data=body, headers=headers, method="POST"), url, timeout)
+
+    def get_batch(self, batch_id: str, *, timeout: float = 60.0) -> dict:
+        """Status + progress of one batch (also reports a credit pause)."""
+        url = self._batch_url("/" + quote(str(batch_id), safe=""))
+        return self._send(
+            urllib.request.Request(url, headers=self._auth_headers({"Accept": "application/json"}), method="GET"),
+            url,
+            timeout,
+        )
+
+    def batch_result(self, batch_id: str, *, timeout: float = 300.0) -> str:
+        """The result manifest as raw NDJSON.
+
+        Readable **while the batch is still running**: it returns the rows that
+        have settled so far, so a caller can download results incrementally
+        instead of waiting for the whole batch.
+        """
+        url = self._batch_url("/" + quote(str(batch_id), safe="") + "/result")
+        request = urllib.request.Request(
+            url, headers=self._auth_headers({"Accept": "application/x-ndjson"}), method="GET"
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as error:
+            body = error.read().decode("utf-8", "replace")
+            raise ArkError(explain(error.code, body, self.base_url)) from None
+        except urllib.error.URLError as error:
+            raise ArkError(f"无法连接 {url}：{error.reason}") from None
 
     def download(self, url: str, dest_dir: Path, *, filename: str | None = None, timeout: float = 600.0) -> Path:
         """Stream one produced file into `dest_dir` and return its path."""

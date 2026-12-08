@@ -8,6 +8,7 @@ Four nodes, one responsibility each:
 | `OpenAIImage` | **any OpenAI-compatible image API** (third-party relays, `/v1`) | Settings → **OpenAI 兼容** |
 | `ArkVideo` | Volcengine Ark **Seedance** video (text / first frame / first+last / reference) | Settings → **方舟 Ark** |
 | `SandVideo` | **Sand AI Magi** video (same four modes) | Settings → **Sand AI** |
+| `SandBatchSubmit` / `SandBatchFetch` / `SandBatchStatus` | **Sand AI offline batches** (¥0.3/s, three stages) | Settings → **Sand AI** |
 
 The providers are kept apart end to end: separate nodes, separate settings pages, separate config sections. No dropdown mixes an Ark surface with a relay.
 
@@ -147,6 +148,26 @@ Ark's omni-reference task takes the same two part shapes as images:
 | Real faces | reference images/videos containing **real human faces are rejected** (the platform offers preset avatars and licensed assets instead; 3D character faces are unaffected) |
 
 **Local video:** Ark has no "upload media with the Bearer key" endpoint — getting into `asset://` means the **asset-library OpenAPI** (`CreateAssetGroup` + `CreateAsset`, AK/SK signed, asynchronous ingest, and it takes a public URL rather than bytes). So `ArkVideo`'s `ref_video_url` accepts a public URL or an existing `asset://`; a local file must be hosted as an HTTPS link first. Reference **audio** is not affected — `ref_audio_path` is inlined.
+
+## Offline batches (¥0.3/s): three nodes, never a blocked queue
+
+Sand's offline batch (`POST /v2/batches`) hands a JSONL to **idle capacity** — a 1h–168h completion window, no SLA, ¥0.3/s instead of ¥0.5/s online. It cannot be one blocking node: ComfyUI has a single synchronous queue, so hours inside a node stalls the whole instance, dies on restart, and has no resume point. The work is split the way the service works:
+
+| Node | Does | Takes |
+| --- | --- | --- |
+| `SandBatchSubmit` | one JSONL row → `POST /v2/batches` (with `Idempotency-Key` so a retry can't double-bill) → `batch_id` | seconds |
+| `SandBatchFetch` | progress + **incremental download** of settled rows (`wait_seconds=0` polls once; rows already taken are not re-downloaded) | seconds |
+| `SandBatchStatus` | read-only progress, including an `insufficient_credits` pause | seconds |
+
+Typical use: `Submit` at night → `Fetch` next morning (repeatable) → files under `output/sand/<prefix>/<batch_id>/<custom_id>.mp4`.
+
+Worth knowing:
+
+- **The body is the native v2 shape** (`parts[]` / `aspectRatio` / `generateAudio` / `enhancePrompt`), not `SandVideo`'s Ark-compatible body (`content[]` / `ratio`); the nodes assemble v2.
+- **No first/last frame**: native v2 takes no `role`. Reference images (`reference_image`, 10 per task) work and may be inlined as Base64.
+- **Billed per row**: rows that were never dispatched are free, and failed/expired (`batch_expired`) rows are refunded — batching is low-risk.
+- **Result URLs expire** (30 days in production, 7 without CDN), so `Fetch` downloads immediately.
+- **Preconditions**: the organisation must have batches enabled (`403 permission_denied` otherwise) and enough credits.
 
 ## What differs on Sand AI (Magi)
 

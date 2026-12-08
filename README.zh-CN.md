@@ -8,6 +8,7 @@
 | `OpenAIImage` | **任何 OpenAI 兼容图片接口**（apiyi 等中转、官方 `/v1`） | 设置 → **OpenAI 兼容** |
 | `ArkVideo` | 火山方舟 **Seedance** 视频（文生 / 首帧 / 首尾帧 / 参考图） | 设置 → **方舟 Ark** |
 | `SandVideo` | **Sand AI Magi** 视频（同四种模式） | 设置 → **Sand AI** |
+| `SandBatchSubmit` / `SandBatchFetch` / `SandBatchStatus` | **Sand AI 离线批量**（0.3 元/秒，三段式） | 设置 → **Sand AI** |
 
 三家的设置、下拉、节点都是分开的 —— 不会出现"一个 profile 下拉里混着方舟和第三方中转"。
 
@@ -150,6 +151,26 @@ ComfyUI 没有"动态数量的输入口"，所以两个视频节点都按下面�
 | 真人脸 | **不接受含真人人脸的参考图/视频**（平台另有预置虚拟人像 / 授权素材方案；3D 角色脸不受影响） |
 
 **本地视频怎么办**：方舟没有"用一个 Bearer Key 直接上传媒体"的接口——进 `asset://` 要走**素材库 OpenAPI**（`CreateAssetGroup` + `CreateAsset`，AK/SK 签名、异步入库、而且要求传入的是公网 URL，不接受 base64）。所以 `ArkVideo` 的 `ref_video_url` 只收公网 URL / 已有的 `asset://`；**本地视频想用，先自己托管成 HTTPS 直链**。参考音频不受这个限制——`ref_audio_path` 会直接内联。
+
+## 离线批量（0.3 元/秒）：拆成三个节点，不阻塞队列
+
+Sand 的离线批量（`POST /v2/batches`）把 JSONL 里的任务交给**闲时算力**跑，完成窗口 1h–168h、不承诺时效，单价 0.3 元/秒（在线是 0.5）。它**不能做成一个阻塞节点**：ComfyUI 只有一条同步队列，卡几小时会把整个实例占住，重启即丢、也没有断点续跑。所以按服务本身的形态拆成三段：
+
+| 节点 | 做什么 | 耗时 |
+| --- | --- | --- |
+| `SandBatchSubmit` | 组一行 JSONL → `POST /v2/batches`（带 `Idempotency-Key` 防重复扣费）→ 输出 `batch_id` | 几秒 |
+| `SandBatchFetch` | 查进度 + **增量下载**已结算的行（`wait_seconds=0` 只查一次；已下载的行不会重复下载） | 秒级 |
+| `SandBatchStatus` | 只读进度，含余额不足导致的 `insufficient_credits` 暂停 | 秒级 |
+
+用法：晚上 `Submit` → 第二天 `Fetch`（可多次）→ 文件落在 `output/sand/<prefix>/<batch_id>/<custom_id>.mp4`。
+
+几条必须知道的：
+
+- **body 是原生 v2 形状**：`parts[]` / `aspectRatio` / `generateAudio` / `enhancePrompt`，和 `SandVideo` 的方舟兼容体（`content[]` / `ratio`）不是同一套，节点内部已按 v2 组装。
+- **不支持首帧 / 尾帧**：原生 v2 不收 `role`。参考图（`reference_image`，单任务上限 10 张）可以混着用，也能内联 Base64。
+- **按行扣费**：未派发的行不扣费，失败 / 过期（`batch_expired`）全额退款——所以一次提交一批是低风险的。
+- **结果链接会过期**：生产 30 天（未走 CDN 7 天），`Fetch` 一拿到就落盘，别只记 URL。
+- **前置条件**：组织需开通离线批量（未开通返回 `403 permission_denied`），且余额够。
 
 ## Sand AI（Magi）的几点不一样
 
