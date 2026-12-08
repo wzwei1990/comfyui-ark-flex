@@ -1,12 +1,19 @@
 # Ark Flex · ComfyUI 节点（方舟 Seedream / Seedance + Sand AI Magi + OpenAI 兼容图片）
 
-四个节点，各管一件事：
+七个节点，菜单里只有一个根：
+
+```
+ArkFlex
+├─ 图片   方舟 Seedream · OpenAI 兼容
+├─ 视频   Seedance（方舟） · Magi（Sand）
+└─ 批量   Magi 提交 · Magi 取结果 · Magi 进度
+```
 
 | 节点 | 负责 | 连接来自 |
 | --- | --- | --- |
 | `ArkImage` | 火山方舟 **Seedream** 图片（文生图 / 图生图） | 设置 → **方舟 Ark** |
 | `OpenAIImage` | **任何 OpenAI 兼容图片接口**（apiyi 等中转、官方 `/v1`） | 设置 → **OpenAI 兼容** |
-| `ArkVideo` | 火山方舟 **Seedance** 视频（文生 / 首帧 / 首尾帧 / 参考图） | 设置 → **方舟 Ark** |
+| `ArkVideo` | 火山方舟 **Seedance** 视频（文生 / 首帧 / 首尾帧 / 参考素材） | 设置 → **方舟 Ark** |
 | `SandVideo` | **Sand AI Magi** 视频（同四种模式） | 设置 → **Sand AI** |
 | `SandBatchSubmit` / `SandBatchFetch` / `SandBatchStatus` | **Sand AI 离线批量**（0.3 元/秒，三段式） | 设置 → **Sand AI** |
 

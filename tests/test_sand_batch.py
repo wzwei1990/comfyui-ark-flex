@@ -45,6 +45,7 @@ class BatchBodyTest(unittest.TestCase):
         self.assertIs(body["generateAudio"], True, "v2 用 camelCase")
         self.assertNotIn("content", body, "不能混用 Ark 兼容的 content/ratio")
         self.assertNotIn("seed", body, "-1 = 不传")
+        self.assertNotIn("watermark", body, "服务端拒绝该字段：Invalid parameter 'watermark'")
         self.assertNotIn("enhancePrompt", body, "省略 = 用模型默认")
 
     def test_reference_row_inlines_images(self):
@@ -203,7 +204,6 @@ class BatchNodesTest(unittest.TestCase):
             duration=5,
             generate_audio=True,
             enhance_prompt=sand.TRISTATE[0],
-            watermark=False,
             completion_window="72h",
             custom_id="S01",
             idempotency_key="retry-1",

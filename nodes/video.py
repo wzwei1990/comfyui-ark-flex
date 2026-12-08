@@ -157,7 +157,8 @@ def build_content(
 class ArkVideo:
     """One async Seedance task, downloaded and returned as a VIDEO."""
 
-    CATEGORY = "Ark / 火山方舟"
+    CATEGORY = "ArkFlex/视频"
+    DESCRIPTION = "方舟 Seedance：文生 / 首帧 / 首尾帧 / 参考素材（参考图可接批次，音频可内联）"
     FUNCTION = "generate"
     RETURN_NAMES = ("video", "path") if HAS_VIDEO_TYPE else ("path",)
     RETURN_TYPES = ("VIDEO", "STRING") if HAS_VIDEO_TYPE else ("STRING",)

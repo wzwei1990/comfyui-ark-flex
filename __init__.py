@@ -29,13 +29,14 @@ NODE_CLASS_MAPPINGS = {
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "ArkImage": "图片生成 · 方舟 Seedream（Ark Flex）",
-    "OpenAIImage": "图片生成 · OpenAI 兼容（Ark Flex）",
-    "ArkVideo": "视频生成 · Seedance（火山方舟）",
-    "SandVideo": "视频生成 · Sand AI（Magi）",
-    "SandBatchSubmit": "批量 · Sand AI 离线批量提交",
-    "SandBatchFetch": "批量 · Sand AI 取结果并下载",
-    "SandBatchStatus": "批量 · Sand AI 批次进度",
+    # 菜单结构：ArkFlex ▸ 图片 / 视频 / 批量（一个根，三个子菜单，叶子名不带前缀）
+    "ArkImage": "方舟 Seedream",
+    "OpenAIImage": "OpenAI 兼容",
+    "ArkVideo": "Seedance（方舟）",
+    "SandVideo": "Magi（Sand）",
+    "SandBatchSubmit": "Magi 提交",
+    "SandBatchFetch": "Magi 取结果",
+    "SandBatchStatus": "Magi 进度",
 }
 
 #: Serves web/arkflex_settings.js — the settings entries in ComfyUI's dialog.
@@ -43,7 +44,7 @@ WEB_DIRECTORY = "./web"
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]
 
-print("[ArkFlex] 已加载：ArkImage / OpenAIImage / ArkVideo / SandVideo / SandBatch×3（设置里分「方舟 Ark」「Sand AI」「OpenAI 兼容」三页）")
+print("[ArkFlex] 已加载 7 个节点：ArkFlex ▸ 图片(2) / 视频(2) / 批量(3)；设置里分「方舟 Ark」「Sand AI」「OpenAI 兼容」三页")
 
 # The Settings dialog posts values here so they land in this folder, not in
 # ComfyUI's global settings file. Outside ComfyUI (unit tests) this is a no-op.

@@ -62,7 +62,6 @@ def build_batch_body(
     generate_audio: bool = True,
     enhance_prompt: str = TRISTATE[0],
     seed: int = -1,
-    watermark: bool = False,
     custom_model: str = "",
     refs: list[Any] | None = None,
 ) -> dict[str, Any]:
@@ -94,8 +93,10 @@ def build_batch_body(
         "aspectRatio": ratio,
         "resolution": SAND_RESOLUTION,
         "generateAudio": bool(generate_audio),
-        "watermark": bool(watermark),
     }
+    # 注意：README 里说 body 支持可选 `watermark`，但实测（2026-12-08，magi-2）
+    # 服务端逐行校验直接拒绝：`Invalid parameter 'watermark': is not supported.`
+    # 所以这里**不下发**该字段，节点上也不提供开关——留一个永远 400 的输入没有意义。
     if enhance_prompt == TRISTATE[1]:
         body["enhancePrompt"] = True
     elif enhance_prompt == TRISTATE[2]:
@@ -180,7 +181,8 @@ def summarize(progress: dict[str, Any], pause: Any = None) -> str:
 class SandBatchSubmit:
     """Open one offline batch (billed per row at 0.3 元/秒, idle capacity)."""
 
-    CATEGORY = "Sand AI / Magi"
+    CATEGORY = "ArkFlex/批量"
+    DESCRIPTION = "离线批量提交：组 JSONL → POST /v2/batches → batch_id（0.3 元/秒，闲时算力）"
     FUNCTION = "submit"
     RETURN_TYPES = ("STRING", "STRING")
     RETURN_NAMES = ("batch_id", "info")
@@ -199,7 +201,6 @@ class SandBatchSubmit:
                 "duration": ("INT", {"default": 5, "min": 4, "max": 30}),
                 "generate_audio": ("BOOLEAN", {"default": True}),
                 "enhance_prompt": (TRISTATE, {"default": TRISTATE[0]}),
-                "watermark": ("BOOLEAN", {"default": False}),
                 "completion_window": (COMPLETION_WINDOWS, {"default": "72h",
                                                             "tooltip": "平台最长多久内继续派发；到期未派发的行不扣费。"}),
                 "custom_id": ("STRING", {"default": "",
@@ -229,7 +230,6 @@ class SandBatchSubmit:
         duration: int,
         generate_audio: bool,
         enhance_prompt: str,
-        watermark: bool,
         completion_window: str,
         custom_id: str,
         idempotency_key: str,
@@ -259,7 +259,6 @@ class SandBatchSubmit:
             generate_audio=generate_audio,
             enhance_prompt=enhance_prompt,
             seed=seed,
-            watermark=watermark,
             custom_model=custom_model,
             refs=[ref_image1, ref_image2, ref_image3],
         )
@@ -298,7 +297,8 @@ class SandBatchSubmit:
 class SandBatchFetch:
     """Pull settled rows and download them — never waits for the whole batch."""
 
-    CATEGORY = "Sand AI / Magi"
+    CATEGORY = "ArkFlex/批量"
+    DESCRIPTION = "查进度并增量下载已结算的行；wait_seconds=0 只查一次，已下载的行不重复下载"
     FUNCTION = "fetch"
     RETURN_TYPES = ("STRING", "STRING", "STRING")
     RETURN_NAMES = ("paths", "status", "info")
@@ -407,7 +407,8 @@ class SandBatchFetch:
 class SandBatchStatus:
     """Read-only progress of one batch (also surfaces a credit pause)."""
 
-    CATEGORY = "Sand AI / Magi"
+    CATEGORY = "ArkFlex/批量"
+    DESCRIPTION = "只读批次进度，含余额不足导致的 insufficient_credits 暂停"
     FUNCTION = "status"
     RETURN_TYPES = ("STRING", "STRING")
     RETURN_NAMES = ("status", "info")

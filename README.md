@@ -1,6 +1,13 @@
 # Ark Flex · ComfyUI nodes (Ark Seedream / Seedance + Sand AI Magi + OpenAI-compatible images)
 
-Four nodes, one responsibility each:
+Seven nodes under a single menu root:
+
+```
+ArkFlex
+├─ 图片   Ark Seedream · OpenAI-compatible
+├─ 视频   Seedance (Ark) · Magi (Sand)
+└─ 批量   Magi submit · Magi fetch · Magi status
+```
 
 | Node | Does | Connection from |
 | --- | --- | --- |

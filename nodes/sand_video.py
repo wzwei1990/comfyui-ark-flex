@@ -204,7 +204,8 @@ def build_payload(
 class SandVideo:
     """One async Magi task, downloaded and returned as a VIDEO."""
 
-    CATEGORY = "Sand AI / Magi"
+    CATEGORY = "ArkFlex/视频"
+    DESCRIPTION = "Sand AI Magi：四种模式；1080p 固定、ratio 必传；参考视频/音频先上传成 asset://"
     FUNCTION = "generate"
     RETURN_NAMES = ("video", "path") if HAS_VIDEO_TYPE else ("path",)
     RETURN_TYPES = ("VIDEO", "STRING") if HAS_VIDEO_TYPE else ("STRING",)

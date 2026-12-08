@@ -203,7 +203,8 @@ def _generate(
 class ArkImage:
     """Image generation on Volcengine Ark (Seedream), either official surface."""
 
-    CATEGORY = "Ark / 火山方舟"
+    CATEGORY = "ArkFlex/图片"
+    DESCRIPTION = "方舟 Seedream 文生图 / 图生图（image1..image4 最多 4 张参考，可接批次）"
     FUNCTION = "generate"
     RETURN_NAMES = ("images", "info")
     RETURN_TYPES = ("IMAGE", "STRING")
@@ -307,7 +308,8 @@ class OpenAIImage:
     only carries per-call overrides, so no key has to be embedded in a workflow.
     """
 
-    CATEGORY = "Ark / 火山方舟"
+    CATEGORY = "ArkFlex/图片"
+    DESCRIPTION = "任何 OpenAI 兼容图片接口（中转 / 官方 /v1）；参考图可走 json 或 multipart"
     FUNCTION = "generate"
     RETURN_NAMES = ("images", "info")
     RETURN_TYPES = ("IMAGE", "STRING")
