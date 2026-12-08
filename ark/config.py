@@ -30,6 +30,13 @@ ARK_STANDARD = "standard"
 ARK_PLAN = "agent-plan"
 ARK_BASE_URLS = {ARK_STANDARD: STANDARD_BASE_URL, ARK_PLAN: AGENT_PLAN_BASE_URL}
 
+#: Sand AI (Magi) speaks a **Volcengine-Ark-compatible** dialect on its own host:
+#: same `/contents/generations/tasks` paths and content[]/ratio/duration body, so
+#: one client serves both — only the host, the model names and a few parameter
+#: rules differ (1080p only, ratio always required).
+SAND_BASE_URL = "https://api.sandai.cn/compatible/ark/api/v3"
+SAND = "sand"
+
 #: The single OpenAI-compatible connection the Settings dialog edits.
 OPENAI_PROFILE = "apiyi"
 
@@ -42,6 +49,7 @@ REFS_MODES = ("json", "multipart", "none")
 ARK_IMAGE_MODEL_DEFAULT = "doubao-seedream-5-0-pro"
 ARK_VIDEO_MODEL_DEFAULT = "doubao-seedance-2-5-flash-261115"
 OPENAI_MODEL_DEFAULT = "gpt-image-2.6-sunburst"
+SAND_VIDEO_MODEL_DEFAULT = "magi-2"
 
 NODE_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = NODE_DIR / "config.json"
@@ -185,8 +193,30 @@ def openai_endpoints(config: dict[str, Any] | None = None) -> dict[str, Endpoint
     return out
 
 
+def sand_endpoints(config: dict[str, Any] | None = None) -> dict[str, Endpoint]:
+    """The Sand AI connection: its Ark-compatible surface, keyed per organisation."""
+    cfg = loaded_config() if config is None else migrate(config)
+    base, key, model = SAND_BASE_URL, "", ""
+    section = cfg.get(SAND)
+    if isinstance(section, dict):
+        value = section.get("base_url")
+        if isinstance(value, str) and value.strip():
+            base = value.strip()
+        value = section.get("api_key")
+        if isinstance(value, str):
+            key = value.strip()
+        value = section.get("video_model")
+        if isinstance(value, str):
+            model = value.strip()
+    return {SAND: Endpoint(SAND, SAND, base.rstrip("/"), key, "Sand AI（Magi）", "json", model)}
+
+
 def endpoints(provider: str, config: dict[str, Any] | None = None) -> dict[str, Endpoint]:
-    return ark_endpoints(config) if provider == ARK else openai_endpoints(config)
+    if provider == ARK:
+        return ark_endpoints(config)
+    if provider == SAND:
+        return sand_endpoints(config)
+    return openai_endpoints(config)
 
 
 def profile_names(provider: str, config: dict[str, Any] | None = None) -> list[str]:
@@ -238,6 +268,17 @@ def openai_model(config: dict[str, Any] | None = None) -> str:
     return OPENAI_MODEL_DEFAULT
 
 
+def sand_models(config: dict[str, Any] | None = None) -> dict[str, str]:
+    """`sand.video_model`, with the built-in starting value."""
+    cfg = loaded_config() if config is None else migrate(config)
+    out = {"video": SAND_VIDEO_MODEL_DEFAULT}
+    section = cfg.get(SAND) if isinstance(cfg.get(SAND), dict) else {}
+    value = section.get("video_model")
+    if isinstance(value, str) and value.strip():
+        out["video"] = value.strip()
+    return out
+
+
 def resolve(
     provider: str,
     *,
@@ -269,11 +310,15 @@ def resolve(
     base = (base_url_override or "").strip() or entry.base_url
     if not base and provider == ARK:
         base = ARK_BASE_URLS.get(chosen, STANDARD_BASE_URL)
+    if not base and provider == SAND:
+        base = SAND_BASE_URL
     base = base.rstrip("/")
 
     key = (api_key_override or "").strip() or entry.api_key
     if not key and provider == ARK:
         key = os.environ.get("ARK_API_KEY", "").strip()
+    if not key and provider == SAND:
+        key = os.environ.get("SAND_API_KEY", "").strip()
     return Endpoint(entry.name, provider, base, key, entry.label or entry.name, entry.refs_mode, entry.model)
 
 
@@ -292,6 +337,9 @@ __all__ = [
     "OPENAI_MODEL_DEFAULT",
     "OPENAI_PROFILE",
     "REFS_MODES",
+    "SAND",
+    "SAND_BASE_URL",
+    "SAND_VIDEO_MODEL_DEFAULT",
     "STANDARD_BASE_URL",
     "ark_endpoints",
     "ark_models",
@@ -305,4 +353,6 @@ __all__ = [
     "profile_names",
     "raw_config",
     "resolve",
+    "sand_endpoints",
+    "sand_models",
 ]

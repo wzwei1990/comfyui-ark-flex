@@ -1,14 +1,15 @@
-# Ark Flex · ComfyUI nodes (Ark Seedream / Seedance + OpenAI-compatible images)
+# Ark Flex · ComfyUI nodes (Ark Seedream / Seedance + Sand AI Magi + OpenAI-compatible images)
 
-Three nodes, one responsibility each:
+Four nodes, one responsibility each:
 
 | Node | Does | Connection from |
 | --- | --- | --- |
 | `ArkImage` | Volcengine Ark **Seedream** images (text-to-image / image-to-image) | Settings → **方舟 Ark** |
 | `OpenAIImage` | **any OpenAI-compatible image API** (third-party relays, `/v1`) | Settings → **OpenAI 兼容** |
 | `ArkVideo` | Volcengine Ark **Seedance** video (text / first frame / first+last / reference) | Settings → **方舟 Ark** |
+| `SandVideo` | **Sand AI Magi** video (same four modes) | Settings → **Sand AI** |
 
-The two providers are kept apart end to end: separate nodes, separate settings pages, separate config sections. No dropdown mixes an Ark surface with a relay.
+The providers are kept apart end to end: separate nodes, separate settings pages, separate config sections. No dropdown mixes an Ark surface with a relay.
 
 ## Why
 
@@ -36,7 +37,7 @@ Here a *surface* is a **profile** — a named `(base_url, api_key)` pair — cho
 
 ## Features
 
-- **Ark and OpenAI-compatible are separate**: two image nodes, two settings pages, two config sections.
+- **Three providers stay separate**: Ark, Sand AI and any OpenAI-compatible relay each get their own node, settings page and config section.
 - **Per-node surface**: `standard`, `agent-plan`, or your own Ark profile; `base_url_override` / `api_key_override` for a single call.
 - **Keys live in the pack folder** (`custom_nodes/ComfyUI-ArkFlex/config.json`, git-ignored): uninstalling — deleting the folder — removes them, and no plaintext copy stays in `comfy.settings.json`.
 - **Two ways to send references**: `json` (data URLs — Ark and most relays) or `multipart` (a real `/images/edits` upload), overridable per node.
@@ -52,9 +53,9 @@ cd ComfyUI/custom_nodes
 git clone https://github.com/wzwei1990/comfyui-ark-flex.git ComfyUI-ArkFlex
 ```
 
-Restart ComfyUI; the nodes appear under **Ark / 火山方舟**.
+Restart ComfyUI; the nodes appear under **Ark / 火山方舟** (three) and **Sand AI / Magi** (`SandVideo`).
 
-## Configure (two settings pages, eight entries)
+## Configure (three settings pages, eleven entries)
 
 **Settings → 方舟 Ark**
 
@@ -64,6 +65,14 @@ Restart ComfyUI; the nodes appear under **Ark / 火山方舟**.
 | 密钥 | Agent Plan key (/api/plan/v3) | `ark.agent-plan.api_key` |
 | 图片 | Default image surface | `defaults.image` |
 | 视频 | Default video surface | `defaults.video` |
+
+**Settings → Sand AI**
+
+| Group | Setting | Written to `config.json` |
+| --- | --- | --- |
+| 连接 | base_url (blank = the official compatible endpoint) | `sand.base_url` |
+| 连接 | API key (organisation-level Bearer) | `sand.api_key` |
+| 视频 | Default model (`magi-2` out of the box) | `sand.video_model` |
 
 **Settings → OpenAI 兼容**
 
@@ -75,8 +84,8 @@ Restart ComfyUI; the nodes appear under **Ark / 火山方舟**.
 | 图片 | Default model | `openai.apiyi.model` |
 
 - Pasting a key writes it into the pack's `config.json` immediately; the field becomes a `✅ saved` marker (not blank, so a save never looks like a no-op).
-- You can also edit `config.json` by hand (see `config.example.json`) or set `ARK_API_KEY` (Ark only).
-- Resolution order: `node override → config section → ARK_API_KEY (Ark only) → built-in default`.
+- You can also edit `config.json` by hand (see `config.example.json`) or set `ARK_API_KEY` / `SAND_API_KEY`.
+- Resolution order: `node override → config section → ARK_API_KEY / SAND_API_KEY → built-in default`.
 
 ```jsonc
 {
@@ -108,6 +117,50 @@ Start with `json`; if an image-to-image call returns 400 / 415 / "unsupported", 
 - `ArkImage`: the `size` preset, or `width` + `height` (both above zero; **Ark requires multiples of 16**).
 - `OpenAIImage`: a `size` string such as `1024x1024`, or `width` + `height` (no 16-multiple rule).
 - `ArkVideo`: `width`/`height` map onto Ark's `ratio` + resolution tier; `length` (frames) becomes 4–30 seconds via `fps`.
+- `SandVideo`: same pixel→`ratio` and frames→seconds mapping, but **resolution is pinned to `1080p`** (the only tier the service accepts) and `ratio` is **always sent** — Magi does not derive it from the first frame, unlike Seedance.
+
+## Reference media: count is not fixed; video must be uploaded first
+
+ComfyUI has no dynamic input-socket count, so both video nodes reach an **unbounded** number of reference images like this:
+
+1. **Pass a batch.** Each of `ref_image1..3` accepts an `ImageBatch` chain (or anything emitting a batch IMAGE). The node expands the batch frame by frame — 5 frames in one socket means 5 reference images, and all sockets accumulate. The service allows 10 per task; more is refused before submission, so nothing is billed.
+2. **Reference video / audio** (`SandVideo` only). Video has no base64 form, so a local file (`ref_video_path` / `ref_audio_path`) is first posted to `/v1/assets` and then referenced as `asset://<id>`; a public HTTPS URL or an existing `asset://` id can be supplied instead. Limits: MP4/MOV ≤200MB, 2–30s; WAV/MP3 ≤15MB, 2–30s.
+3. **Mixing rules.** `参考素材 / reference` accepts images + video + audio together; `首帧` / `首尾帧` refuse any reference media — checked locally as well as by the service.
+
+## Ark (Seedance) reference video: supported, but it needs a URL first
+
+Ark's omni-reference task takes the same two part shapes as images:
+
+```json
+{"type": "video_url", "role": "reference_video", "video_url": {"url": "https://…/ref.mp4"}}
+{"type": "audio_url", "role": "reference_audio", "audio_url": {"url": "data:audio/wav;base64,…"}}
+```
+
+| Item | Rule |
+| --- | --- |
+| Video URL | **public HTTPS** or **`asset://<asset id>`**; **base64 is not accepted** |
+| Audio URL | public HTTPS / `asset://` / **`data:audio/wav|mp3;base64,…`** (≤15 MB, inlineable) |
+| Counts (Seedance-2.5 / 2.5-flash / 2.0) | images 30 / 10 / 9; videos 10 / 5 / 3; audios 10 / 5 / 3 |
+| Video spec | mp4/mov, ≤200 MB each, 2–30 s (2.0: 2–15 s), total ≤30 s (2.0: ≤15 s), 24–60 fps, 300–6000 px |
+| Audio spec | wav/mp3, ≤15 MB each, 2–30 s (2.0: 2–15 s) |
+| Task types | first-frame / first+last / omni-reference are **mutually exclusive** |
+| Real faces | reference images/videos containing **real human faces are rejected** (the platform offers preset avatars and licensed assets instead; 3D character faces are unaffected) |
+
+**Local video:** Ark has no "upload media with the Bearer key" endpoint — getting into `asset://` means the **asset-library OpenAPI** (`CreateAssetGroup` + `CreateAsset`, AK/SK signed, asynchronous ingest, and it takes a public URL rather than bytes). So `ArkVideo`'s `ref_video_url` accepts a public URL or an existing `asset://`; a local file must be hosted as an HTTPS link first. Reference **audio** is not affected — `ref_audio_path` is inlined.
+
+## What differs on Sand AI (Magi)
+
+Sand AI serves a **Volcengine-Ark-compatible** surface at `api.sandai.cn/compatible/ark/api/v3` (same `/contents/generations/tasks` paths and body), so `SandVideo` reuses the same client and poll loop. Everything that is *not* Ark is in the code, not in the docs:
+
+| | Ark Seedance | Sand AI Magi |
+| --- | --- | --- |
+| Resolution | 480p / 720p / 1080p | **1080p only** |
+| `ratio` | forbidden in first-frame modes (400) | **required on every task** |
+| Extras | `generate_audio` | same, plus `enhance_prompt` |
+| Terminal states | `failed` | also `expired` (handled as a failure) |
+| Reference media | images as data URLs | images as data URLs; **video/audio have no inline form**, so the node uploads a local file to `POST /v1/assets` and references `asset://<id>` (a public URL also works). 10 reference images per task |
+
+The docs also describe an **offline batch** API (`/v2/batches`: JSONL upload, idle-capacity scheduling, per-row billing, 1h–168h completion window). That one does not belong in a node graph — it is not a synchronous result. Use HTTP/scripts for batches; `SandVideo` uses the online `POST /v2/generations` (i.e. the Ark-compatible task endpoint).
 
 ## Uninstall
 

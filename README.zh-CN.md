@@ -1,14 +1,15 @@
-# Ark Flex · ComfyUI 节点（方舟 Seedream / Seedance + OpenAI 兼容图片）
+# Ark Flex · ComfyUI 节点（方舟 Seedream / Seedance + Sand AI Magi + OpenAI 兼容图片）
 
-三个节点，各管一件事：
+四个节点，各管一件事：
 
 | 节点 | 负责 | 连接来自 |
 | --- | --- | --- |
 | `ArkImage` | 火山方舟 **Seedream** 图片（文生图 / 图生图） | 设置 → **方舟 Ark** |
 | `OpenAIImage` | **任何 OpenAI 兼容图片接口**（apiyi 等中转、官方 `/v1`） | 设置 → **OpenAI 兼容** |
 | `ArkVideo` | 火山方舟 **Seedance** 视频（文生 / 首帧 / 首尾帧 / 参考图） | 设置 → **方舟 Ark** |
+| `SandVideo` | **Sand AI Magi** 视频（同四种模式） | 设置 → **Sand AI** |
 
-两家的设置、下拉、节点都是分开的 —— 不会出现"一个 profile 下拉里混着方舟和第三方中转"。
+三家的设置、下拉、节点都是分开的 —— 不会出现"一个 profile 下拉里混着方舟和第三方中转"。
 
 ## 为什么需要它
 
@@ -36,7 +37,7 @@
 
 ## 特性
 
-- **方舟 / OpenAI 兼容彻底分开**：两个图片节点、两页设置、两段配置，不共用下拉。
+- **三家彻底分开**：方舟 / Sand AI / OpenAI 兼容各有节点与设置页，配置分段，不共用下拉。
 - **按节点选接入面**：`standard`、`agent-plan`，或自己加的方舟 profile；单次调用可用 `base_url_override` / `api_key_override` 覆盖。
 - **Key 存在插件目录**：`custom_nodes/ComfyUI-ArkFlex/config.json`（已 gitignore），**卸载 = 删目录 = Key 一起消失**，ComfyUI 全局设置里不留明文。
 - **参考图两种送法**：`json`（data URL，方舟与多数中转）或 `multipart`（真正的 `/images/edits` 上传）；节点上可单独覆盖。
@@ -52,9 +53,9 @@ cd ComfyUI/custom_nodes
 git clone https://github.com/wzwei1990/comfyui-ark-flex.git ComfyUI-ArkFlex
 ```
 
-重启 ComfyUI，节点分类里出现 **Ark / 火山方舟**。
+重启 ComfyUI，节点分别出现在 **Ark / 火山方舟**（三个）与 **Sand AI / Magi**（`SandVideo`）。
 
-## 配置（两页设置，八个项）
+## 配置（三页设置，十一个项）
 
 **ComfyUI 设置 → 方舟 Ark**
 
@@ -64,6 +65,14 @@ git clone https://github.com/wzwei1990/comfyui-ark-flex.git ComfyUI-ArkFlex
 | 密钥 | Agent Plan Key（/api/plan/v3） | `ark.agent-plan.api_key` |
 | 图片 | 图片默认接入面（standard / agent-plan） | `defaults.image` |
 | 视频 | 视频默认接入面 | `defaults.video` |
+
+**ComfyUI 设置 → Sand AI**
+
+| 二级 | 设置项 | 写到 `config.json` |
+| --- | --- | --- |
+| 连接 | 接口地址（base_url，留空即用官方兼容端点） | `sand.base_url` |
+| 连接 | API Key（组织级 Bearer） | `sand.api_key` |
+| 视频 | 默认模型（默认 `magi-2`） | `sand.video_model` |
 
 **ComfyUI 设置 → OpenAI 兼容**
 
@@ -75,8 +84,8 @@ git clone https://github.com/wzwei1990/comfyui-ark-flex.git ComfyUI-ArkFlex
 | 图片 | 默认模型 | `openai.apiyi.model` |
 
 - 粘贴 Key 后会**立即写入插件目录的 `config.json`**，字段变成 `✅ 已保存到 config.json（卸载插件即清除）` 的标记（不是空白，避免"以为没填上"）；再粘一次即覆盖。
-- 也可以手写 `config.json`（照 `config.example.json`），或用环境变量 `ARK_API_KEY`（仅方舟）。
-- 优先级：`节点覆盖 → config.json 对应区间 → ARK_API_KEY（仅方舟）→ 内置默认`。
+- 也可以手写 `config.json`（照 `config.example.json`），或用环境变量 `ARK_API_KEY` / `SAND_API_KEY`。
+- 优先级：`节点覆盖 → config.json 对应区间 → ARK_API_KEY / SAND_API_KEY → 内置默认`。
 
 ```jsonc
 // config.json
@@ -111,6 +120,50 @@ git clone https://github.com/wzwei1990/comfyui-ark-flex.git ComfyUI-ArkFlex
 - `ArkImage`：`size` 预设，或同时填 `width`/`height`（两者都 >0 才生效；**方舟要求 16 的倍数**）。
 - `OpenAIImage`：`size` 字符串（如 `1024x1024`），或 `width`/`height` 覆盖（不限 16 的倍数）。
 - `ArkVideo`：`width`/`height` 会映射到方舟的 `ratio` + 分辨率档，`length`（帧）按 `fps` 换算成 4–30 秒。
+- `SandVideo`：同样把 `width`/`height` 映射成 `ratio`，`length` 换算成 4–30 秒；但 **分辨率固定 `1080p`**（服务端只收这一档），`ratio` 也**必须每次都传**（Magi 不会像 Seedance 那样从首帧图推导，首尾帧模式下也照传）。
+
+## 参考素材：数量不固定，视频要先上传
+
+ComfyUI 没有"动态数量的输入口"，所以两个视频节点都按下面的方式给到**不限个数**的参考图：
+
+1. **接批次**。`ref_image1..3` 每个口都可以接 `ImageBatch` 链（或任何输出批次 IMAGE 的节点）。节点会把批次按帧展开——批次里 5 帧就是 5 张参考图，3 个口 × N 帧全部累计。单任务上限 10 张（服务端限制），超了会在提交前报错，不会白扣费。
+2. **参考视频 / 参考音频**（仅 `SandVideo`）。视频没有 base64 形式，所以本地文件（`ref_video_path` / `ref_audio_path`）会先 `POST /v1/assets` 上传拿到 id，再以 `asset://<id>` 引用；也可以直接填公网 HTTPS 直链或已有的 `asset://`。素材上限：视频 MP4/MOV ≤200MB、2–30 秒；音频 WAV/MP3 ≤15MB、2–30 秒。
+3. **混用规则**：`参考素材` 模式可以混（图 + 视频 + 音频）；`首帧` / `首尾帧` 模式**不能**混入参考素材，混了会在本地就报错（服务端也会拒）。
+
+## 方舟（Seedance）的参考视频也一样：能传，但要先有 URL
+
+方舟的「全模态参考生视频」在 `content[]` 里就是下面两种 part（和图片同一层）：
+
+```json
+{"type": "video_url", "role": "reference_video", "video_url": {"url": "https://…/ref.mp4"}}
+{"type": "audio_url", "role": "reference_audio", "audio_url": {"url": "data:audio/wav;base64,…"}}
+```
+
+| 项 | 规则 |
+| --- | --- |
+| 视频 URL | **公网 HTTPS 直链** 或 **`asset://<素材ID>`**；**不支持 base64** |
+| 音频 URL | 公网 HTTPS / `asset://` / **`data:audio/wav|mp3;base64,…`**（≤15MB，可内联） |
+| 数量（Seedance-2.5 / 2.5-flash / 2.0） | 参考图 30 / 10 / 9 张；参考视频 10 / 5 / 3 个；参考音频 10 / 5 / 3 段 |
+| 视频规格 | mp4/mov，单个 ≤200MB，2–30 秒（2.0 系列 2–15 秒），总时长 ≤30 秒（2.0 ≤15 秒），24–60 fps，300–6000 px |
+| 音频规格 | wav/mp3，单段 ≤15MB，2–30 秒（2.0 系列 2–15 秒） |
+| 三场景 | `首帧` / `首尾帧` / `全模态参考` **互斥**，不能混 |
+| 真人脸 | **不接受含真人人脸的参考图/视频**（平台另有预置虚拟人像 / 授权素材方案；3D 角色脸不受影响） |
+
+**本地视频怎么办**：方舟没有"用一个 Bearer Key 直接上传媒体"的接口——进 `asset://` 要走**素材库 OpenAPI**（`CreateAssetGroup` + `CreateAsset`，AK/SK 签名、异步入库、而且要求传入的是公网 URL，不接受 base64）。所以 `ArkVideo` 的 `ref_video_url` 只收公网 URL / 已有的 `asset://`；**本地视频想用，先自己托管成 HTTPS 直链**。参考音频不受这个限制——`ref_audio_path` 会直接内联。
+
+## Sand AI（Magi）的几点不一样
+
+Sand AI 在 `api.sandai.cn` 上提供**方舟兼容**接口（`/compatible/ark/api/v3`，请求体与 `/contents/generations/tasks` 一致），所以 `SandVideo` 复用了同一个客户端与轮询。写在代码里的差异只有这些：
+
+| | 方舟 Seedance | Sand AI Magi |
+| --- | --- | --- |
+| 分辨率 | 480p / 720p / 1080p 三档 | **只有 1080p** |
+| `ratio` | 首帧 / 首尾帧模式**不能传**（会 400） | **必须传**，首尾帧模式也一样 |
+| 参数名 | `generate_audio` | 同 Ark，额外有 `enhance_prompt` |
+| 终态 | `failed` | 多一个 `expired`（客户端已按失败处理） |
+| 参考素材 | 参考图 data URL | 参考图 data URL；**视频/音频没有内联形式**，节点会先用 `POST /v1/assets` 上传成 `asset://<id>`（也可填公网直链）。单任务参考图上限 10 张 |
+
+官方文档里的**离线批量**（`/v2/batches`，上传 JSONL、闲时算力、按行扣费、完成窗口 1h–168h）不适合放进节点图：它不是同步出片接口。批量请直接用 HTTP/脚本，`SandVideo` 只走在线接口 `POST /v2/generations`（= 方舟兼容的 `/contents/generations/tasks`）。
 
 ## 卸载
 

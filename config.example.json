@@ -1,5 +1,5 @@
 {
-  "_comment": "Copy to config.json if you prefer editing it by hand; the Settings dialog writes the same file. Two sections: `ark` is Volcengine Ark (the two official surfaces, keys not interchangeable), `openai` is any OpenAI-compatible image endpoint. refs_mode decides how reference images travel: json (data URLs in the body — Ark and most relays), multipart (a real /images/edits upload), none.",
+  "_comment": "Copy to config.json if you prefer editing it by hand; the Settings dialog writes the same file. Three sections: `ark` is Volcengine Ark (the two official surfaces, keys not interchangeable), `sand` is Sand AI's Ark-compatible surface (Magi video), `openai` is any OpenAI-compatible image endpoint. refs_mode decides how reference images travel: json (data URLs in the body — Ark and most relays), multipart (a real /images/edits upload), none.",
   "ark": {
     "standard": {
       "base_url": "https://ark.cn-beijing.volces.com/api/v3",
@@ -9,6 +9,11 @@
       "base_url": "https://ark.cn-beijing.volces.com/api/plan/v3",
       "api_key": ""
     }
+  },
+  "sand": {
+    "base_url": "https://api.sandai.cn/compatible/ark/api/v3",
+    "api_key": "",
+    "video_model": "magi-2"
   },
   "openai": {
     "apiyi": {

@@ -23,11 +23,14 @@ from .config import (
     CONFIG_PATH,
     OPENAI_PROFILE,
     REFS_MODES,
+    SAND,
     ark_models,
     migrate,
     openai_endpoints,
     openai_model,
     ark_endpoints,
+    sand_endpoints,
+    sand_models,
 )
 
 NODE_DIR = CONFIG_PATH.parent
@@ -78,6 +81,9 @@ def write_settings(
     ark_plan: str | None = None,
     ark_image_model: str | None = None,
     ark_video_model: str | None = None,
+    sand_api_key: str | None = None,
+    sand_base_url: str | None = None,
+    sand_video_model: str | None = None,
     openai_base_url: str | None = None,
     openai_api_key: str | None = None,
     openai_refs_mode: str | None = None,
@@ -121,6 +127,21 @@ def write_settings(
             else:
                 section.pop(key, None)
 
+    if sand_api_key is not None or sand_base_url is not None or sand_video_model is not None:
+        section = _section(config, SAND)
+        for key, value in (
+            ("api_key", sand_api_key),
+            ("base_url", sand_base_url),
+            ("video_model", sand_video_model),
+        ):
+            if value is None:
+                continue
+            text = value.strip()
+            if text:
+                section[key] = text
+            else:
+                section.pop(key, None)
+
     if any(v is not None for v in (openai_base_url, openai_api_key, openai_refs_mode, openai_model)):
         section = _section(config, "openai")
         entry = section.get(OPENAI_PROFILE)
@@ -144,7 +165,7 @@ def write_settings(
                 entry.pop(key, None)
 
     if image_default is not None or video_default is not None:
-        known = set(ark_endpoints(config)) | set(openai_endpoints(config))
+        known = set(ark_endpoints(config)) | set(openai_endpoints(config)) | set(sand_endpoints(config))
         section = _section(config, "defaults")
         for kind, value in (("image", image_default), ("video", video_default)):
             if value is None:
@@ -165,12 +186,18 @@ def presence(path: Path | None = None) -> dict[str, Any]:
     models = ark_models(config)
     openai = openai_endpoints(config)
     entry = openai.get(OPENAI_PROFILE)
+    sand = sand_endpoints(config).get(SAND)
     return {
         "ark": {
             "standard": bool(ark.get(ARK_STANDARD) and ark[ARK_STANDARD].api_key),
             "agentPlan": bool(ark.get(ARK_PLAN) and ark[ARK_PLAN].api_key),
             "imageModel": models["image"],
             "videoModel": models["video"],
+        },
+        "sand": {
+            "apiKey": bool(sand and sand.api_key),
+            "baseUrl": sand.base_url if sand else "",
+            "videoModel": sand_models(config)["video"],
         },
         "openai": {
             "baseUrl": entry.base_url if entry else "",

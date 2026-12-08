@@ -6,12 +6,15 @@ tests run on a bare interpreter.
 from __future__ import annotations
 
 import json
+import mimetypes
 import os
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlsplit
+from uuid import uuid4
 
 from .errors import ArkError, explain, task_failure
 
@@ -24,17 +27,20 @@ def build_multipart(
     fields: dict[str, str],
     images: list[tuple[str, bytes, str]],
     boundary: str,
+    field: str = "image[]",
 ) -> bytes:
-    """A `multipart/form-data` body: text fields first, then `image[]` files.
+    """A `multipart/form-data` body: text fields first, then the file parts.
 
-    Split out so the wire format can be tested without a server.
+    Split out so the wire format can be tested without a server. `field` is the
+    part name: `/images/edits` wants `image[]`, Sand AI's asset upload wants
+    `file`.
     """
     body = bytearray()
     for name, value in fields.items():
         body += f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode("utf-8")
     for filename, blob, mime in images:
         body += (
-            f'--{boundary}\r\nContent-Disposition: form-data; name="image[]"; filename="{filename}"\r\n'
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{filename}"\r\n'
             f"Content-Type: {mime}\r\n\r\n"
         ).encode("utf-8")
         body += blob + b"\r\n"
@@ -147,7 +153,9 @@ class ArkClient:
                 on_tick(last)
             if status in ("succeeded", "success", "completed", "done"):
                 return last
-            if status in ("failed", "error", "cancelled", "canceled"):
+            # `expired` is Sand AI's terminal state for a task that ran out of
+            # time; Ark spells the same thing `failed`, so both stop the loop.
+            if status in ("failed", "error", "cancelled", "canceled", "expired", "timeout"):
                 raise ArkError(task_failure(last))
             time.sleep(max(0.2, poll_seconds))
         raise ArkError(
@@ -156,6 +164,50 @@ class ArkClient:
         )
 
     # ── files ────────────────────────────────────────────────────────────
+
+    def asset_origin(self) -> str:
+        """`/v1/assets` lives at the service origin — not under the compat prefix.
+
+        Sand's Ark-compatible surface is `/compatible/ark/api/v3`, while its
+        asset upload is `/v1/assets` on the same host. A base_url_override that
+        proxies only the compat prefix therefore has to expose `/v1/assets` too.
+        """
+        parts = urlsplit(self.base_url)
+        return f"{parts.scheme}://{parts.netloc}"
+
+    def upload_asset(self, file_path: str | Path, *, timeout: float = 600.0) -> str:
+        """Upload one local file to Sand AI's asset store; returns its id.
+
+        Needed for media the generation API will not take inline: reference
+        **video** has no base64 form, so it must be uploaded first and referenced
+        as `asset://<id>`.
+        """
+        path = Path(str(file_path)).expanduser()
+        if not path.is_file():
+            raise ArkError(f"找不到要上传的素材文件：{path}")
+        blob = path.read_bytes()
+        mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        boundary = "----arkflex" + uuid4().hex
+        body = build_multipart({}, [(path.name, blob, mime)], boundary, field="file")
+        url = f"{self.asset_origin()}/v1/assets"
+        result = self._send(
+            urllib.request.Request(
+                url,
+                data=body,
+                headers={
+                    **({"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}),
+                    "Content-Type": f"multipart/form-data; boundary={boundary}",
+                    "Accept": "application/json",
+                },
+                method="POST",
+            ),
+            url,
+            timeout,
+        )
+        asset_id = result.get("id")
+        if asset_id is None or str(asset_id).strip() == "":
+            raise ArkError(f"素材上传后没有拿到 id：{json.dumps(result, ensure_ascii=False)[:300]}")
+        return str(asset_id)
 
     def download(self, url: str, dest_dir: Path, *, filename: str | None = None, timeout: float = 600.0) -> Path:
         """Stream one produced file into `dest_dir` and return its path."""

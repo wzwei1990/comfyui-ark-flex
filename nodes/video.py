@@ -10,7 +10,9 @@ from ..ark.errors import ArkError
 from .common import (
     COMMON_OPTIONS,
     PROFILE_INPUTS,
+    audio_file_to_data_url,
     client_for,
+    collect_ref_images,
     profile_input,
     merge_extra,
     model_id,
@@ -37,7 +39,7 @@ VIDEO_MODELS = [
     "doubao-seedance-1-0-pro-250528",
 ]
 
-MODES = ["文生视频 / text", "首帧 / first_frame", "首尾帧 / first_and_last", "参考图 / reference"]
+MODES = ["文生视频 / text", "首帧 / first_frame", "首尾帧 / first_and_last", "参考素材 / reference"]
 RESOLUTIONS = ["480p", "720p", "1080p"]
 RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"]
 
@@ -97,9 +99,20 @@ def build_content(
     first_frame: Any = None,
     last_frame: Any = None,
     refs: list[Any] | None = None,
+    ref_video: str = "",
+    ref_audio: str = "",
 ) -> list[dict[str, Any]]:
-    """The `content` array Ark expects, for the chosen conditioning mode."""
-    content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+    """The `content` array Ark expects, for the chosen conditioning mode.
+
+    Ark documents three **mutually exclusive** task types: first-frame,
+    first+last-frame, and omni-reference (images + video + audio). Mixing them is
+    rejected locally rather than by the service. `ref_video` / `ref_audio` are
+    already-resolved strings: a public HTTPS URL or `asset://<id>` for video, and
+    for audio also a `data:audio/...;base64,` URL (audio may be inlined; video
+    may not).
+    """
+    text = (prompt or "").strip()
+    content: list[dict[str, Any]] = [{"type": "text", "text": text}] if text else []
 
     def image_part(image: Any, role: str) -> dict[str, Any]:
         return {
@@ -108,21 +121,36 @@ def build_content(
             "role": role,
         }
 
-    if mode.startswith("首帧"):
-        if first_frame is None:
-            raise ArkError("首帧模式需要接一张 first_frame 图片。")
-        content.append(image_part(first_frame, "first_frame"))
-    elif mode.startswith("首尾帧"):
-        if first_frame is None or last_frame is None:
-            raise ArkError("首尾帧模式需要同时接 first_frame 与 last_frame。")
-        content.append(image_part(first_frame, "first_frame"))
-        content.append(image_part(last_frame, "last_frame"))
-    elif mode.startswith("参考图"):
-        usable = [image for image in (refs or []) if image is not None]
-        if not usable:
-            raise ArkError("参考图模式至少需要接一张 ref_imageN。")
-        for image in usable:
+    images = collect_ref_images(refs)
+    has_reference = bool(images) or bool(ref_video) or bool(ref_audio)
+
+    if mode.startswith("首帧") or mode.startswith("首尾帧"):
+        if has_reference:
+            raise ArkError(
+                "首帧 / 首尾帧与「全模态参考」在方舟是互斥场景：要混参考图/视频/音频请切到「参考素材」模式。"
+            )
+        if mode.startswith("首帧"):
+            if first_frame is None:
+                raise ArkError("首帧模式需要接一张 first_frame 图片。")
+            content.append(image_part(first_frame, "first_frame"))
+        else:
+            if first_frame is None or last_frame is None:
+                raise ArkError("首尾帧模式需要同时接 first_frame 与 last_frame。")
+            content.append(image_part(first_frame, "first_frame"))
+            content.append(image_part(last_frame, "last_frame"))
+    elif mode.startswith("参考"):
+        # A reference socket may carry a batch: expand it so every frame becomes
+        # its own reference image (ComfyUI has no dynamic socket count).
+        if not has_reference:
+            raise ArkError("参考素材模式至少需要接一张 ref_imageN，或填一段参考视频 / 参考音频。")
+        for image in images:
             content.append(image_part(image, "reference_image"))
+        if ref_video:
+            content.append({"type": "video_url", "role": "reference_video", "video_url": {"url": ref_video}})
+        if ref_audio:
+            content.append({"type": "audio_url", "role": "reference_audio", "audio_url": {"url": ref_audio}})
+    if not content:
+        raise ArkError("提示词是空的：文生视频至少要写一句描述。")
     return content
 
 
@@ -169,9 +197,12 @@ class ArkVideo:
                 "custom_model": ("STRING", {"default": "", "tooltip": "填了就用它（端点 id 或新模型名）。"}),
                 "first_frame": ("IMAGE",),
                 "last_frame": ("IMAGE",),
-                "ref_image1": ("IMAGE",),
+                "ref_image1": ("IMAGE", {"tooltip": "可接批次（ImageBatch）：批次里的每一帧都会成为一张参考图。Seedance-2.5 上限 30 张、2.5-flash 10 张、2.0 系列 9 张。"}),
                 "ref_image2": ("IMAGE",),
                 "ref_image3": ("IMAGE",),
+                "ref_video_url": ("STRING", {"default": "", "tooltip": "参考视频：公网 HTTPS 直链或 asset://<素材ID>。方舟不接受内联视频、也不支持用 Bearer Key 直接上传本地文件（要进素材库得走 OpenAPI 签名）。"}),
+                "ref_audio_url": ("STRING", {"default": "", "tooltip": "参考音频：公网 HTTPS / asset://<素材ID> / 已内联的 data:audio/...;base64。"}),
+                "ref_audio_path": ("STRING", {"default": "", "tooltip": "或填本地 WAV/MP3 路径（≤15MB），节点会内联成 data URL —— 音频是方舟唯一允许内联的媒体。"}),
             },
         }
 
@@ -203,6 +234,9 @@ class ArkVideo:
         ref_image1: Any = None,
         ref_image2: Any = None,
         ref_image3: Any = None,
+        ref_video_url: str = "",
+        ref_audio_url: str = "",
+        ref_audio_path: str = "",
     ):
         client, chosen = client_for(
             ARK,
@@ -228,6 +262,10 @@ class ArkVideo:
                 first_frame=first_frame,
                 last_frame=last_frame,
                 refs=[ref_image1, ref_image2, ref_image3],
+                # 视频只能给公网 URL 或 asset://；音频还允许本地文件内联。
+                ref_video=(ref_video_url or "").strip(),
+                ref_audio=(ref_audio_url or "").strip()
+                or (audio_file_to_data_url(ref_audio_path.strip()) if (ref_audio_path or "").strip() else ""),
             ),
             "resolution": resolution_value,
             "duration": seconds,
@@ -266,6 +304,11 @@ class ArkVideo:
                 "ratio": ratio_value,
                 "duration": seconds,
                 "requested_frame": [int(width), int(height)],
+                "reference_images": sum(
+                    1 for part in payload.get("content", []) if part.get("role") == "reference_image"
+                ),
+                "reference_video": any(part.get("role") == "reference_video" for part in payload.get("content", [])),
+                "reference_audio": any(part.get("role") == "reference_audio" for part in payload.get("content", [])),
             },
             ensure_ascii=False,
         )

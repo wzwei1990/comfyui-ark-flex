@@ -1,8 +1,9 @@
 import { app } from "../../scripts/app.js";
 
-// Two provider pages in ComfyUI's Settings dialog:
+// Provider pages in ComfyUI's Settings dialog:
 //
 //   方舟 Ark      → 密钥（标准 / Agent Plan）  · 图片（默认接入面） · 视频（默认接入面）
+//   Sand AI       → 连接（地址 / Key）         · 视频（默认模型）
 //   OpenAI 兼容   → 连接（地址 / Key / 参考图方式） · 图片（默认模型）
 //
 // ComfyUI groups settings by `category[0]` / `category[1]`, which is why both
@@ -140,6 +141,40 @@ app.registerExtension({
       },
     },
     {
+      id: "Sand.BaseUrl",
+      name: "接口地址（base_url）",
+      category: ["Sand AI", "连接", "接口地址（base_url）"],
+      type: "text",
+      defaultValue: "",
+      tooltip: "留空即用默认的方舟兼容端点 https://api.sandai.cn/compatible/ark/api/v3 。只有走自建代理时才需要改。",
+      onChange(value) {
+        void adoptVisible("sandBaseUrl", value);
+      },
+    },
+    {
+      id: "Sand.ApiKey",
+      name: "API Key",
+      category: ["Sand AI", "连接", "API Key"],
+      type: "text",
+      defaultValue: "",
+      tooltip: "Sand AI 开放平台的组织级 Key（Bearer）。也可以改用环境变量 SAND_API_KEY。",
+      attrs: { autocomplete: "off" },
+      onChange(value) {
+        void adoptSecret("Sand.ApiKey", "sandApiKey", value);
+      },
+    },
+    {
+      id: "Sand.VideoModel",
+      name: "默认模型",
+      category: ["Sand AI", "视频", "默认模型"],
+      type: "text",
+      defaultValue: "magi-2",
+      tooltip: "SandVideo 节点的初始模型（可改；节点上也能覆盖）。",
+      onChange(value) {
+        void adoptVisible("sandVideoModel", value);
+      },
+    },
+    {
       id: "OpenAI.BaseUrl",
       name: "接口地址（base_url）",
       category: ["OpenAI 兼容","连接","接口地址（base_url）"],
@@ -224,6 +259,7 @@ app.registerExtension({
       const response = await fetch(ENDPOINT);
       const body = await response.json();
       const ark = body?.ark || {};
+      const sand = body?.sand || {};
       const openai = body?.openai || {};
       const defaults = body?.defaults || {};
       const setIfDifferent = (id, value) => {
@@ -235,12 +271,15 @@ app.registerExtension({
       setIfDifferent("OpenAI.DefaultModel", openai.model);
       setIfDifferent("Ark.ImageModel", ark.imageModel);
       setIfDifferent("Ark.VideoModel", ark.videoModel);
+      setIfDifferent("Sand.BaseUrl", sand.baseUrl);
+      setIfDifferent("Sand.VideoModel", sand.videoModel);
       if (typeof openai.refsMode === "string" && openai.refsMode) {
         app.ui.settings.setSettingValue("OpenAI.RefsMode", openai.refsMode);
       }
       for (const [id, saved] of [
         ["Ark.StandardApiKey", ark.standard],
         ["Ark.PlanApiKey", ark.agentPlan],
+        ["Sand.ApiKey", sand.apiKey],
         ["OpenAI.ApiKey", openai.apiKey],
       ]) {
         if (saved && app.ui.settings.getSettingValue(id, "") !== MARKER) {
