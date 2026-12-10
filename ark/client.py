@@ -18,6 +18,17 @@ from uuid import uuid4
 
 from .errors import ArkError, explain, task_failure
 
+def _dashscope_failure(task: dict) -> str:
+    """DashScope 的失败信息在 output.code/message 里，也在顶层 code/message 里。"""
+    output = task.get("output") if isinstance(task, dict) else None
+    code = (output or {}).get("code") or (task or {}).get("code") or ""
+    message = (output or {}).get("message") or (task or {}).get("message") or ""
+    if code or message:
+        return f"任务失败{f'（{code}）' if code else ''}：{message or '无描述'}"
+    snippet = json.dumps(task, ensure_ascii=False)[:300] if isinstance(task, dict) else str(task)
+    return f"任务失败且没有错误详情：{snippet}"
+
+
 #: Generation tasks can legitimately take minutes; this bounds the poll loop.
 DEFAULT_TASK_TIMEOUT = 1_800.0
 DEFAULT_POLL_SECONDS = 2.0
@@ -208,6 +219,68 @@ class ArkClient:
         if asset_id is None or str(asset_id).strip() == "":
             raise ArkError(f"素材上传后没有拿到 id：{json.dumps(result, ensure_ascii=False)[:300]}")
         return str(asset_id)
+
+    # ── Aliyun Model Studio (DashScope async tasks) ──────────────────────
+    # HappyWan 在业务空间专属域名上，采用「创建任务 → 轮询」；创建请求必须带
+    # `X-DashScope-Async: enable`，否则报 "does not support synchronous calls"。
+
+    DASHSCOPE_TASK_PATH = "/api/v1/services/aigc/video-generation/video-synthesis"
+
+    def submit_dashscope_task(self, payload: dict, *, timeout: float = 120.0) -> str:
+        """Create one async DashScope video task; returns its `task_id`."""
+        headers = self._auth_headers(
+            {"Content-Type": "application/json", "Accept": "application/json", "X-DashScope-Async": "enable"}
+        )
+        url = f"{self.base_url}{self.DASHSCOPE_TASK_PATH}"
+        result = self._send(
+            urllib.request.Request(
+                url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers=headers, method="POST"
+            ),
+            url,
+            timeout,
+        )
+        output = result.get("output") if isinstance(result.get("output"), dict) else {}
+        task_id = output.get("task_id") or result.get("task_id")
+        if not isinstance(task_id, str) or not task_id:
+            raise ArkError(f"创建 DashScope 任务后没有拿到 task_id：{json.dumps(result, ensure_ascii=False)[:300]}")
+        return task_id
+
+    def get_dashscope_task(self, task_id: str, *, timeout: float = 60.0) -> dict:
+        """One poll: the raw task document (`output.task_status` 是大写状态）。"""
+        url = f"{self.base_url}/api/v1/tasks/{quote(str(task_id), safe='')}"
+        return self._send(
+            urllib.request.Request(url, headers=self._auth_headers({"Accept": "application/json"}), method="GET"),
+            url,
+            timeout,
+        )
+
+    def wait_dashscope_task(
+        self,
+        task_id: str,
+        *,
+        poll_seconds: float = 15.0,
+        timeout: float = 1_800.0,
+        on_tick: Callable[[dict], None] | None = None,
+    ) -> dict:
+        """Poll until SUCCEEDED / FAILED / CANCELED / UNKNOWN (or the wait runs out)."""
+        deadline = time.monotonic() + max(1.0, timeout)
+        last: dict = {}
+        while time.monotonic() < deadline:
+            last = self.get_dashscope_task(task_id)
+            output = last.get("output") if isinstance(last.get("output"), dict) else {}
+            status = str(output.get("task_status") or last.get("task_status") or "").upper()
+            if on_tick is not None:
+                on_tick(last)
+            if status in ("SUCCEEDED", "SUCCESS", "COMPLETED"):
+                return last
+            if status in ("FAILED", "CANCELED", "CANCELLED", "UNKNOWN"):
+                raise ArkError(_dashscope_failure(last))
+            time.sleep(max(1.0, poll_seconds))
+        output = last.get("output") if isinstance(last.get("output"), dict) else {}
+        raise ArkError(
+            f"任务等待超时（{int(timeout)} 秒，task {task_id}，最后状态 {output.get('task_status') or '未知'}）。"
+            "任务可能仍在跑，task_id 24 小时内可用重新查询。"
+        )
 
     # ── offline batches (Sand AI) ────────────────────────────────────────
     # Batch submits a JSONL of tasks and lets the platform run them on idle

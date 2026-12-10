@@ -19,6 +19,7 @@ from typing import Any
 
 from .config import (
     ARK_PLAN,
+    DASHSCOPE,
     ARK_STANDARD,
     CONFIG_PATH,
     OPENAI_PROFILE,
@@ -29,6 +30,8 @@ from .config import (
     openai_endpoints,
     openai_model,
     ark_endpoints,
+    dashscope_endpoints,
+    dashscope_models,
     sand_endpoints,
     sand_models,
 )
@@ -84,6 +87,11 @@ def write_settings(
     sand_api_key: str | None = None,
     sand_base_url: str | None = None,
     sand_video_model: str | None = None,
+    dashscope_base_url: str | None = None,
+    dashscope_workspace_id: str | None = None,
+    dashscope_region: str | None = None,
+    dashscope_api_key: str | None = None,
+    dashscope_video_model: str | None = None,
     openai_base_url: str | None = None,
     openai_api_key: str | None = None,
     openai_refs_mode: str | None = None,
@@ -142,6 +150,23 @@ def write_settings(
             else:
                 section.pop(key, None)
 
+    if any(v is not None for v in (dashscope_base_url, dashscope_workspace_id, dashscope_region, dashscope_api_key, dashscope_video_model)):
+        section = _section(config, DASHSCOPE)
+        for key, value in (
+            ("base_url", dashscope_base_url),
+            ("workspace_id", dashscope_workspace_id),
+            ("region", dashscope_region),
+            ("api_key", dashscope_api_key),
+            ("video_model", dashscope_video_model),
+        ):
+            if value is None:
+                continue
+            text = value.strip()
+            if text:
+                section[key] = text
+            else:
+                section.pop(key, None)
+
     if any(v is not None for v in (openai_base_url, openai_api_key, openai_refs_mode, openai_model)):
         section = _section(config, "openai")
         entry = section.get(OPENAI_PROFILE)
@@ -165,7 +190,7 @@ def write_settings(
                 entry.pop(key, None)
 
     if image_default is not None or video_default is not None:
-        known = set(ark_endpoints(config)) | set(openai_endpoints(config)) | set(sand_endpoints(config))
+        known = set(ark_endpoints(config)) | set(openai_endpoints(config)) | set(sand_endpoints(config)) | set(dashscope_endpoints(config))
         section = _section(config, "defaults")
         for kind, value in (("image", image_default), ("video", video_default)):
             if value is None:
@@ -187,12 +212,19 @@ def presence(path: Path | None = None) -> dict[str, Any]:
     openai = openai_endpoints(config)
     entry = openai.get(OPENAI_PROFILE)
     sand = sand_endpoints(config).get(SAND)
+    ds = dashscope_endpoints(config).get(DASHSCOPE)
     return {
         "ark": {
             "standard": bool(ark.get(ARK_STANDARD) and ark[ARK_STANDARD].api_key),
             "agentPlan": bool(ark.get(ARK_PLAN) and ark[ARK_PLAN].api_key),
             "imageModel": models["image"],
             "videoModel": models["video"],
+        },
+        # 只回显设置页实际有的三项：base_url 的域名里已含业务空间与地域
+        "dashscope": {
+            "baseUrl": (config.get(DASHSCOPE) or {}).get("base_url") or ds.base_url,
+            "apiKey": bool(ds and ds.api_key),
+            "videoModel": dashscope_models(config)["video"],
         },
         "sand": {
             "apiKey": bool(sand and sand.api_key),

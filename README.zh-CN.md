@@ -16,6 +16,7 @@ ArkFlex
 | `ArkVideo` | 火山方舟 **Seedance** 视频（文生 / 首帧 / 首尾帧 / 参考素材） | 设置 → **方舟 Ark** |
 | `SandVideo` | **Sand AI Magi** 视频（同四种模式） | 设置 → **Sand AI** |
 | `SandBatchSubmit` / `SandBatchFetch` / `SandBatchStatus` | **Sand AI 离线批量**（0.3 元/秒，三段式） | 设置 → **Sand AI** |
+| `HappyWanVideo` | **阿里云百炼 HappyWan** 视频（文生 / 首尾帧 / 参考素材 / 编辑 / 延长） | 设置 → **阿里云百炼** |
 
 三家的设置、下拉、节点都是分开的 —— 不会出现"一个 profile 下拉里混着方舟和第三方中转"。
 
@@ -158,6 +159,26 @@ ComfyUI 没有"动态数量的输入口"，所以两个视频节点都按下面�
 | 真人脸 | **不接受含真人人脸的参考图/视频**（平台另有预置虚拟人像 / 授权素材方案；3D 角色脸不受影响） |
 
 **本地视频怎么办**：方舟没有"用一个 Bearer Key 直接上传媒体"的接口——进 `asset://` 要走**素材库 OpenAPI**（`CreateAssetGroup` + `CreateAsset`，AK/SK 签名、异步入库、而且要求传入的是公网 URL，不接受 base64）。所以 `ArkVideo` 的 `ref_video_url` 只收公网 URL / 已有的 `asset://`；**本地视频想用，先自己托管成 HTTPS 直链**。参考音频不受这个限制——`ref_audio_path` 会直接内联。
+
+## 阿里云百炼 HappyWan：业务空间专属域名 + 大写状态
+
+HappyWan 不是 DashScope 公共域名能调的模型，端点形如
+`https://{WorkspaceId}.{region}.maas.aliyuncs.com` —— 直接把这一整条粘进设置页的「接口地址」即可，
+业务空间与地域都在域名里，不需要再分两个字段填。`WorkspaceId` 属于你的环境信息，只写在本机 `config.json`
+（插件不会把它写进默认值或示例）。
+
+| 项 | 规则 |
+| --- | --- |
+| 创建 | `POST /api/v1/services/aigc/video-generation/video-synthesis`，必须带 **`X-DashScope-Async: enable`**（缺了报 “does not support synchronous calls”） |
+| 查询 | `GET /api/v1/tasks/{task_id}`，状态大写：`PENDING / RUNNING / SUCCEEDED / FAILED / CANCELED / UNKNOWN`（task_id 24 小时有效） |
+| 时长 | `parameters.duration` 是**秒**（2–45）；`-1` = 智能时长，**视频编辑任务必须 -1** |
+| 帧率 | 输出固定 **24 fps**（和 H3 一致，拼接不会有 25fps 那个坑） |
+| 素材 | 首帧 / 尾帧 与 参考图 / 参考视频 / 参考音频 **互斥**；图片与音频可内联 `data:`，**视频只收公网 URL 或 `oss://`** |
+| 上限 | 参考图 ≤50、参考视频 ≤10（总 ≤45s）、参考音频 ≤10（总 ≤45s） |
+| 设置页 | **阿里云百炼** → 接口地址（base_url，域名里已含业务空间与地域）/ API Key / 默认模型（默认 `happywan-prime`） |
+
+节点把「模式」和 `reference_task_type` 绑死，避免拼出非法组合：文生 / 首帧 / 尾帧 / 首尾帧 = `auto`，
+参考素材 = `reference`，视频编辑 = `edit`（强制 `ratio=adaptive`、`duration=-1`），视频延长 = `extend`（强制 `adaptive`）。
 
 ## 离线批量（0.3 元/秒）：拆成三个节点，不阻塞队列
 

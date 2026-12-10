@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from .ark.routes import register_routes
 from .nodes.image import ArkImage, OpenAIImage
+from .nodes.happywan_video import HappyWanVideo
 from .nodes.sand_batch import SandBatchFetch, SandBatchStatus, SandBatchSubmit
 from .nodes.sand_video import SandVideo
 from .nodes.video import ArkVideo
@@ -26,6 +27,7 @@ NODE_CLASS_MAPPINGS = {
     "SandBatchSubmit": SandBatchSubmit,
     "SandBatchFetch": SandBatchFetch,
     "SandBatchStatus": SandBatchStatus,
+    "HappyWanVideo": HappyWanVideo,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -37,6 +39,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "SandBatchSubmit": "Magi 提交",
     "SandBatchFetch": "Magi 取结果",
     "SandBatchStatus": "Magi 进度",
+    "HappyWanVideo": "HappyWan（百炼）",
 }
 
 #: Serves web/arkflex_settings.js — the settings entries in ComfyUI's dialog.
@@ -44,7 +47,7 @@ WEB_DIRECTORY = "./web"
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]
 
-print("[ArkFlex] 已加载 7 个节点：ArkFlex ▸ 图片(2) / 视频(2) / 批量(3)；设置里分「方舟 Ark」「Sand AI」「OpenAI 兼容」三页")
+print("[ArkFlex] 已加载 8 个节点：ArkFlex ▸ 图片(2) / 视频(3) / 批量(3)；设置里分「方舟 Ark」「Sand AI」「阿里云百炼」「OpenAI 兼容」四页")
 
 # The Settings dialog posts values here so they land in this folder, not in
 # ComfyUI's global settings file. Outside ComfyUI (unit tests) this is a no-op.

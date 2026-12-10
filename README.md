@@ -16,6 +16,7 @@ ArkFlex
 | `ArkVideo` | Volcengine Ark **Seedance** video (text / first frame / first+last / reference) | Settings → **方舟 Ark** |
 | `SandVideo` | **Sand AI Magi** video (same four modes) | Settings → **Sand AI** |
 | `SandBatchSubmit` / `SandBatchFetch` / `SandBatchStatus` | **Sand AI offline batches** (¥0.3/s, three stages) | Settings → **Sand AI** |
+| `HappyWanVideo` | **Aliyun Model Studio HappyWan** video (text / frames / references / edit / extend) | Settings → **阿里云百炼** |
 
 The providers are kept apart end to end: separate nodes, separate settings pages, separate config sections. No dropdown mixes an Ark surface with a relay.
 
@@ -155,6 +156,26 @@ Ark's omni-reference task takes the same two part shapes as images:
 | Real faces | reference images/videos containing **real human faces are rejected** (the platform offers preset avatars and licensed assets instead; 3D character faces are unaffected) |
 
 **Local video:** Ark has no "upload media with the Bearer key" endpoint — getting into `asset://` means the **asset-library OpenAPI** (`CreateAssetGroup` + `CreateAsset`, AK/SK signed, asynchronous ingest, and it takes a public URL rather than bytes). So `ArkVideo`'s `ref_video_url` accepts a public URL or an existing `asset://`; a local file must be hosted as an HTTPS link first. Reference **audio** is not affected — `ref_audio_path` is inlined.
+
+## Aliyun HappyWan: workspace-scoped host and uppercase task states
+
+HappyWan is not reachable on the shared DashScope host; its endpoint is
+`https://{WorkspaceId}.{region}.maas.aliyuncs.com` — paste that whole URL into the setting once;
+the workspace and region are already in the host, so there are no separate fields. `WorkspaceId` is your own
+environment detail and lives only in the local `config.json`, never in defaults or examples.
+
+| Item | Rule |
+| --- | --- |
+| Create | `POST /api/v1/services/aigc/video-generation/video-synthesis` **with `X-DashScope-Async: enable`** (without it: “does not support synchronous calls”) |
+| Poll | `GET /api/v1/tasks/{task_id}`; statuses are uppercase: `PENDING / RUNNING / SUCCEEDED / FAILED / CANCELED / UNKNOWN` (task ids live 24h) |
+| Duration | `parameters.duration` is **seconds** (2–45); `-1` = auto, and **edit tasks require -1** |
+| Frame rate | output is fixed at **24 fps** (matches H3, so no 25fps concat trap) |
+| Media | first/last frame are **mutually exclusive** with reference image/video/audio; images and audio can be inlined as `data:`, **video only via public URL or `oss://`** |
+| Limits | ≤50 reference images, ≤10 videos (≤45s total), ≤10 audios (≤45s total) |
+| Settings | **阿里云百炼** → base URL (the host already carries workspace + region), API key, default model (`happywan-prime`) |
+
+The node binds each mode to its `reference_task_type` so invalid combinations cannot be built:
+text/frames = `auto`, references = `reference`, edit = `edit` (forces `ratio=adaptive`, `duration=-1`), extend = `extend` (forces `adaptive`).
 
 ## Offline batches (¥0.3/s): three nodes, never a blocked queue
 

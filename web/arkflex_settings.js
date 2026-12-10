@@ -4,6 +4,7 @@ import { app } from "../../scripts/app.js";
 //
 //   方舟 Ark      → 密钥（标准 / Agent Plan）  · 图片（默认接入面） · 视频（默认接入面）
 //   Sand AI       → 连接（地址 / Key）         · 视频（默认模型）
+//   阿里云百炼     → 连接（业务空间 / 地域 / Key）· 视频（默认模型）
 //   OpenAI 兼容   → 连接（地址 / Key / 参考图方式） · 图片（默认模型）
 //
 // ComfyUI groups settings by `category[0]` / `category[1]`, which is why both
@@ -175,6 +176,40 @@ app.registerExtension({
       },
     },
     {
+      id: "DashScope.BaseUrl",
+      name: "接口地址（base_url）",
+      category: ["阿里云百炼", "连接", "接口地址（base_url）"],
+      type: "text",
+      defaultValue: "",
+      tooltip: "百炼的业务空间地址：https://{WorkspaceId}.{region}.maas.aliyuncs.com —— 域名里已经含业务空间与地域，填这一个就够，节点上无需再填。",
+      onChange(value) {
+        void adoptVisible("dashscopeBaseUrl", value);
+      },
+    },
+    {
+      id: "DashScope.ApiKey",
+      name: "API Key",
+      category: ["阿里云百炼", "连接", "API Key"],
+      type: "text",
+      defaultValue: "",
+      tooltip: "百炼控制台的 API Key（也会读环境变量 DASHSCOPE_API_KEY）。",
+      attrs: { autocomplete: "off" },
+      onChange(value) {
+        void adoptSecret("DashScope.ApiKey", "dashscopeApiKey", value);
+      },
+    },
+    {
+      id: "DashScope.VideoModel",
+      name: "默认模型",
+      category: ["阿里云百炼", "视频", "默认模型"],
+      type: "text",
+      defaultValue: "happywan-prime",
+      tooltip: "HappyWanVideo 节点的初始模型（可改；节点上也能覆盖）。",
+      onChange(value) {
+        void adoptVisible("dashscopeVideoModel", value);
+      },
+    },
+    {
       id: "OpenAI.BaseUrl",
       name: "接口地址（base_url）",
       category: ["OpenAI 兼容","连接","接口地址（base_url）"],
@@ -260,6 +295,7 @@ app.registerExtension({
       const body = await response.json();
       const ark = body?.ark || {};
       const sand = body?.sand || {};
+      const ds = body?.dashscope || {};
       const openai = body?.openai || {};
       const defaults = body?.defaults || {};
       const setIfDifferent = (id, value) => {
@@ -272,6 +308,8 @@ app.registerExtension({
       setIfDifferent("Ark.ImageModel", ark.imageModel);
       setIfDifferent("Ark.VideoModel", ark.videoModel);
       setIfDifferent("Sand.BaseUrl", sand.baseUrl);
+      setIfDifferent("DashScope.BaseUrl", ds.baseUrl);
+      setIfDifferent("DashScope.VideoModel", ds.videoModel);
       setIfDifferent("Sand.VideoModel", sand.videoModel);
       if (typeof openai.refsMode === "string" && openai.refsMode) {
         app.ui.settings.setSettingValue("OpenAI.RefsMode", openai.refsMode);
@@ -280,6 +318,7 @@ app.registerExtension({
         ["Ark.StandardApiKey", ark.standard],
         ["Ark.PlanApiKey", ark.agentPlan],
         ["Sand.ApiKey", sand.apiKey],
+        ["DashScope.ApiKey", ds.apiKey],
         ["OpenAI.ApiKey", openai.apiKey],
       ]) {
         if (saved && app.ui.settings.getSettingValue(id, "") !== MARKER) {

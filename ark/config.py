@@ -37,6 +37,14 @@ ARK_BASE_URLS = {ARK_STANDARD: STANDARD_BASE_URL, ARK_PLAN: AGENT_PLAN_BASE_URL}
 SAND_BASE_URL = "https://api.sandai.cn/compatible/ark/api/v3"
 SAND = "sand"
 
+#: Aliyun Model Studio (百炼) Hosted Wan / HappyWan.
+#: 这套模型**只支持业务空间专属域名** `{WorkspaceId}.{region}.maas.aliyuncs.com`，
+#: 公共域名 dashscope.aliyuncs.com 不能用于它。WorkspaceId 属于用户环境信息，只存本机
+#: config.json（不进仓库、不进默认值）。
+DASHSCOPE = "dashscope"
+DASHSCOPE_REGIONS = ["cn-beijing", "cn-hongkong", "ap-southeast-1", "ap-northeast-1", "eu-central-1", "us-east-1"]
+DASHSCOPE_VIDEO_MODEL_DEFAULT = "happywan-prime"
+
 #: The single OpenAI-compatible connection the Settings dialog edits.
 OPENAI_PROFILE = "apiyi"
 
@@ -211,11 +219,51 @@ def sand_endpoints(config: dict[str, Any] | None = None) -> dict[str, Endpoint]:
     return {SAND: Endpoint(SAND, SAND, base.rstrip("/"), key, "Sand AI（Magi）", "json", model)}
 
 
+def dashscope_endpoints(config: dict[str, Any] | None = None) -> dict[str, Endpoint]:
+    """阿里云百炼（HappyWan）：端点三种写法，优先级最高的是直接粘完整地址。
+
+    ① `base_url`：粘 `https://{WorkspaceId}.{region}.maas.aliyuncs.com`（推荐，一次搞定）
+    ② `workspace_id` + `region`：region 缺省 cn-beijing
+    ③ 只给 `workspace_id`：按 cn-beijing 拼
+    WorkspaceId 没有「通用默认值」——它是每个账号自己的业务空间，只能填一次存在本机配置里。
+    """
+    cfg = loaded_config() if config is None else migrate(config)
+    section = cfg.get(DASHSCOPE) if isinstance(cfg.get(DASHSCOPE), dict) else {}
+    workspace = str(section.get("workspace_id") or "").strip()
+    region = str(section.get("region") or "").strip() or DASHSCOPE_REGIONS[0]
+    key = str(section.get("api_key") or "").strip()
+    model = str(section.get("video_model") or "").strip() or DASHSCOPE_VIDEO_MODEL_DEFAULT
+    base = str(section.get("base_url") or "").strip().rstrip("/")
+    if not base and workspace:
+        base = f"https://{workspace}.{region}.maas.aliyuncs.com"
+    return {DASHSCOPE: Endpoint(DASHSCOPE, DASHSCOPE, base, key, "阿里云百炼（HappyWan）", "json", model)}
+
+
+def dashscope_host_parts(config: dict[str, Any] | None = None) -> dict[str, str]:
+    """从配置（或 base_url）里拆出 workspace / region，供设置页回显。"""
+    cfg = loaded_config() if config is None else migrate(config)
+    section = cfg.get(DASHSCOPE) if isinstance(cfg.get(DASHSCOPE), dict) else {}
+    workspace = str(section.get("workspace_id") or "").strip()
+    region = str(section.get("region") or "").strip()
+    base = str(section.get("base_url") or "").strip()
+    if base:
+        # https://{workspace}.{region}.maas.aliyuncs.com
+        rest = base.split("://", 1)[-1].rstrip("/")
+        host = rest.split("/", 1)[0]
+        parts = host.split(".")
+        if len(parts) >= 2 and parts[-3:] == ["maas", "aliyuncs", "com"]:
+            workspace = workspace or parts[0]
+            region = region or parts[1]
+    return {"workspace_id": workspace, "region": region or DASHSCOPE_REGIONS[0]}
+
+
 def endpoints(provider: str, config: dict[str, Any] | None = None) -> dict[str, Endpoint]:
     if provider == ARK:
         return ark_endpoints(config)
     if provider == SAND:
         return sand_endpoints(config)
+    if provider == DASHSCOPE:
+        return dashscope_endpoints(config)
     return openai_endpoints(config)
 
 
@@ -266,6 +314,14 @@ def openai_model(config: dict[str, Any] | None = None) -> str:
         if endpoint.model:
             return endpoint.model
     return OPENAI_MODEL_DEFAULT
+
+
+def dashscope_models(config: dict[str, Any] | None = None) -> dict[str, str]:
+    """`dashscope.video_model`，缺省 happywan-prime。"""
+    cfg = loaded_config() if config is None else migrate(config)
+    section = cfg.get(DASHSCOPE) if isinstance(cfg.get(DASHSCOPE), dict) else {}
+    model = str(section.get("video_model") or "").strip() or DASHSCOPE_VIDEO_MODEL_DEFAULT
+    return {"video": model}
 
 
 def sand_models(config: dict[str, Any] | None = None) -> dict[str, str]:
@@ -319,6 +375,8 @@ def resolve(
         key = os.environ.get("ARK_API_KEY", "").strip()
     if not key and provider == SAND:
         key = os.environ.get("SAND_API_KEY", "").strip()
+    if not key and provider == DASHSCOPE:
+        key = os.environ.get("DASHSCOPE_API_KEY", "").strip()
     return Endpoint(entry.name, provider, base, key, entry.label or entry.name, entry.refs_mode, entry.model)
 
 
@@ -338,6 +396,12 @@ __all__ = [
     "OPENAI_PROFILE",
     "REFS_MODES",
     "SAND",
+    "DASHSCOPE",
+    "DASHSCOPE_REGIONS",
+    "DASHSCOPE_VIDEO_MODEL_DEFAULT",
+    "dashscope_endpoints",
+    "dashscope_host_parts",
+    "dashscope_models",
     "SAND_BASE_URL",
     "SAND_VIDEO_MODEL_DEFAULT",
     "STANDARD_BASE_URL",
