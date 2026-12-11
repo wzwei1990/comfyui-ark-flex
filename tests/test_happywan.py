@@ -73,6 +73,16 @@ class PayloadTest(unittest.TestCase):
         )
         self.assertEqual([m["type"] for m in body["input"]["media"]], ["first_frame", "last_frame"])
 
+
+    def test_first_frame_mode_absorbs_a_last_frame(self):
+        # studio 的 i2v 清单同时声明 first_frame / last_frame，用同一份实现；
+        # 所以"首帧模式收到尾帧"必须变成 first+last，而不是丢掉尾帧。
+        body = hw.build_payload(
+            mode=hw.MODES[1], model="happywan", prompt="x", duration=5,
+            first_frame=TensorStub(), last_frame=TensorStub(),
+        )
+        self.assertEqual([m["type"] for m in body["input"]["media"]], ["first_frame", "last_frame"])
+
     def test_reference_mode_carries_images_video_and_audio(self):
         body = hw.build_payload(
             mode=hw.MODES[4], model="happywan", prompt="同一角色", duration=6,

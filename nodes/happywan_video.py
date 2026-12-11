@@ -138,10 +138,16 @@ def build_payload(
         if first_frame is None:
             raise ArkError("首帧模式需要接一张 first_frame 图片。")
         media.append(image_part(first_frame, "first_frame"))
+        # 首帧模式下也接了尾帧 ⇒ 按"首尾帧"发（studio 的 i2v 清单同时声明了两帧，
+        # 用它来决定 mode 会让下拉里出现两个几乎一样的实现，所以在这里吸收掉）。
+        if last_frame is not None:
+            media.append(image_part(last_frame, "last_frame"))
     elif mode.startswith("尾帧"):
         if last_frame is None:
             raise ArkError("尾帧模式需要接一张 last_frame 图片。")
         media.append(image_part(last_frame, "last_frame"))
+        if first_frame is not None:
+            media.insert(0, image_part(first_frame, "first_frame"))
     elif mode.startswith("首尾帧"):
         if first_frame is None or last_frame is None:
             raise ArkError("首尾帧模式需要同时接 first_frame 与 last_frame。")
