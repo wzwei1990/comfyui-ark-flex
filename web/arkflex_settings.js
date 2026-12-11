@@ -20,6 +20,36 @@ const ENDPOINT = "/arkflex/settings";
 // Must match the marker string the dialog writes; it is never sent as a key.
 const MARKER = "✅ 已保存到 config.json（卸载插件即清除）";
 
+// 设置页右侧输入框默认太窄，域名 / 模型名会被截断（截图里 `https://llm-d1ltzw3iqn`
+// 就是一例）。统一加宽，让完整值可见、可全选复制。
+function ensureWideInputStyle() {
+  const id = "arkflex-settings-width";
+  if (document.getElementById(id)) return;
+  const style = document.createElement("style");
+  style.id = id;
+  // 每一行设置是 <div data-setting-id="DashScope.ApiKey">（ComfyUI 新版设置面板的结构），
+  // 输入框在行内是 flex-1 min-w-0，所以按行加 min-width 才真的变宽。
+  // 宽度要"够看完整值"但别把左边的标签挤扁：输入框给 360–460，标签保持原宽不收缩。
+  // 这些输入框没有 type 属性（默认 text），所以不能用 input[type='text'] 选。
+  // 实测（1280 宽视口）：输入框 ~494px 时，最长标签「接口地址（base_url）」152px 不被压缩，
+  // 域名也能整条显示（scrollWidth 不超）。所以给 520px / 40vw 起步、标签固定不收缩。
+  // 注意：这些输入框没有 type 属性（默认 text），不能用 input[type='text'] 选。
+  style.textContent = [
+    "div[data-setting-id] input,",
+    "div[data-setting-id] textarea {",
+    "  flex: 1 1 auto !important;",
+    "  min-width: min(520px, 40vw) !important;",
+    "  max-width: min(580px, 48vw) !important;",
+    "}",
+    "div[data-setting-id] [id$='-label'] {",
+    "  flex: 0 0 auto !important;",
+    "  white-space: nowrap !important;",
+    "}",
+    "div[data-setting-id] > * { min-width: 0; }",
+  ].join("\n");
+  document.head.appendChild(style);
+}
+
 const ARK_SURFACES = [
   { value: "standard", text: "标准 API（/api/v3）" },
   { value: "agent-plan", text: "Agent Plan（/api/plan/v3）" },
@@ -30,6 +60,20 @@ const REFS_MODES = [
   { value: "multipart", text: "multipart — /images/edits 上传（OpenAI 官方）" },
   { value: "none", text: "none — 不接受参考图" },
 ];
+
+// Server-known values. ComfyUI fires onChange when a field merely loses focus, so a
+// stale tab would silently POST its old value back over a newer config.json. Only
+// values that actually changed (and only after the page has been hydrated from the
+// server) are allowed to write.
+const known = {};
+let hydrated = false;
+
+function shouldWrite(field, value) {
+  if (!hydrated) return false;
+  if (typeof value !== "string") return false;
+  if (known[field] === value) return false;
+  return true;
+}
 
 async function post(payload) {
   const response = await fetch(ENDPOINT, {
@@ -54,8 +98,11 @@ function complain(error) {
 async function adoptSecret(settingId, field, value) {
   const text = typeof value === "string" ? value.trim() : "";
   if (text === "" || text === MARKER) return;
+  // 密钥是"填了才存"的：页面刚加载时不算改动；但用户重新填同一把 key 时仍要允许覆盖
+  if (!hydrated && known[field] === text) return;
   try {
     await post({ [field]: text });
+    known[field] = text;
     app.ui.settings.setSettingValue(settingId, MARKER);
   } catch (error) {
     complain(error);
@@ -76,9 +123,11 @@ async function adopt(settingId, field, value) {
 // Plain values (addresses, model names) are mirrored back into the field so the
 // dialog shows what config.json actually says.
 async function adoptVisible(field, value) {
-  if (typeof value !== "string" || value.trim() === "") return;
+  const text = typeof value === "string" ? value.trim() : "";
+  if (text === "" || !shouldWrite(field, text)) return;
   try {
-    await post({ [field]: value.trim() });
+    await post({ [field]: text });
+    known[field] = text;
   } catch (error) {
     complain(error);
   }
@@ -281,6 +330,7 @@ app.registerExtension({
   ],
 
   async setup() {
+    ensureWideInputStyle();
     // Secrets arrive as markers so the dialog reflects "already saved".
     for (const [id, field] of SECRETS) {
       const current = app.ui.settings.getSettingValue(id, "");
@@ -298,6 +348,25 @@ app.registerExtension({
       const ds = body?.dashscope || {};
       const openai = body?.openai || {};
       const defaults = body?.defaults || {};
+      // 记下服务端真值：之后任何"没变化的 blur"都不会写回旧值
+      Object.assign(known, {
+        _refresh: undefined,
+      });
+      const serverValues = {
+        dashscopeBaseUrl: ds.baseUrl,
+        dashscopeVideoModel: ds.videoModel,
+        dashscopeApiKey: ds.apiKey ? "saved" : "",
+        sandBaseUrl: sand.baseUrl,
+        sandVideoModel: sand.videoModel,
+        sandApiKey: sand.apiKey ? "saved" : "",
+        openaiBaseUrl: openai.baseUrl,
+        openaiModel: openai.model,
+        arkImageModel: ark.imageModel,
+        arkVideoModel: ark.videoModel,
+      };
+      for (const [key, value] of Object.entries(serverValues)) {
+        if (typeof value === "string") known[key] = value;
+      }
       const setIfDifferent = (id, value) => {
         if (typeof value !== "string" || value === "") return;
         if (app.ui.settings.getSettingValue(id, "") === value) return;
@@ -333,6 +402,9 @@ app.registerExtension({
       }
     } catch (error) {
       console.warn("[ArkFlex] could not read the saved settings:", error);
+    } finally {
+      // 让本轮的 setSettingValue 触发的 onChange 落空，之后再放行
+      setTimeout(() => { hydrated = true }, 0);
     }
   },
 });
