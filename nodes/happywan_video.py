@@ -46,7 +46,9 @@ try:  # ComfyUI >= 0.3 暴露 VIDEO 类型；老宿主只返回路径
 except Exception:  # pragma: no cover - depends on the host
     HAS_VIDEO_TYPE = False
 
-HAPPYWAN_MODELS = ["happywan-prime", "happywan", "happywan-prime-us"]
+#: 顺序即下拉默认顺序。实测套餐域名只认 happywan，prime / prime-us 会 Model not exist，
+#: 但仍保留在列表里——业务空间域名下它们可能是可用的。
+HAPPYWAN_MODELS = ["happywan", "happywan-prime", "happywan-prime-us"]
 
 #: 模式与 DashScope 的 `reference_task_type` 一一绑定，避免非法组合。
 MODES = [

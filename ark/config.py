@@ -43,7 +43,9 @@ SAND = "sand"
 #: config.json（不进仓库、不进默认值）。
 DASHSCOPE = "dashscope"
 DASHSCOPE_REGIONS = ["cn-beijing", "cn-hongkong", "ap-southeast-1", "ap-northeast-1", "eu-central-1", "us-east-1"]
-DASHSCOPE_VIDEO_MODEL_DEFAULT = "happywan-prime"
+#: 实测（2026-12-11，Token Plan 域名）只认 `happywan`：happywan-prime / -us 都返回
+#: `InvalidParameter: Model not exist.`，所以默认值取存在的那个。
+DASHSCOPE_VIDEO_MODEL_DEFAULT = "happywan"
 
 #: The single OpenAI-compatible connection the Settings dialog edits.
 OPENAI_PROFILE = "apiyi"
@@ -317,7 +319,7 @@ def openai_model(config: dict[str, Any] | None = None) -> str:
 
 
 def dashscope_models(config: dict[str, Any] | None = None) -> dict[str, str]:
-    """`dashscope.video_model`，缺省 happywan-prime。"""
+    """`dashscope.video_model`，缺省 happywan。"""
     cfg = loaded_config() if config is None else migrate(config)
     section = cfg.get(DASHSCOPE) if isinstance(cfg.get(DASHSCOPE), dict) else {}
     model = str(section.get("video_model") or "").strip() or DASHSCOPE_VIDEO_MODEL_DEFAULT

@@ -172,7 +172,8 @@ environment detail and lives only in the local `config.json`, never in defaults 
 | Frame rate | output is fixed at **24 fps** (matches H3, so no 25fps concat trap) |
 | Media | first/last frame are **mutually exclusive** with reference image/video/audio; images and audio can be inlined as `data:`, **video only via public URL or `oss://`** |
 | Limits | ≤50 reference images, ≤10 videos (≤45s total), ≤10 audios (≤45s total) |
-| Settings | **阿里云百炼** → base URL (the host already carries workspace + region), API key, default model (`happywan-prime`) |
+| Settings | **阿里云百炼** → base URL (the host already carries workspace + region), API key, default model (`happywan`) |
+| Model names | On the plan host (`token-plan.…`) only **`happywan`** exists; `happywan-prime` / `happywan-prime-us` return `Model not exist` (they may exist on a workspace host) |
 
 The node binds each mode to its `reference_task_type` so invalid combinations cannot be built:
 text/frames = `auto`, references = `reference`, edit = `edit` (forces `ratio=adaptive`, `duration=-1`), extend = `extend` (forces `adaptive`).

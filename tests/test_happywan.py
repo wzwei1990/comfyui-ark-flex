@@ -30,7 +30,7 @@ class ConnectionTest(unittest.TestCase):
         endpoint = dashscope_endpoints(cfg)[DASHSCOPE]
         self.assertEqual(endpoint.base_url, "https://ws-abc.cn-hongkong.maas.aliyuncs.com")
         self.assertEqual(endpoint.api_key, "k")
-        self.assertEqual(dashscope_models(cfg)["video"], "happywan-prime")
+        self.assertEqual(dashscope_models(cfg)["video"], "happywan")
         self.assertEqual(profile_names(DASHSCOPE)[0], DASHSCOPE)
 
     def test_without_workspace_there_is_no_base_url(self):

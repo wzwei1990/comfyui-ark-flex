@@ -175,7 +175,8 @@ HappyWan 不是 DashScope 公共域名能调的模型，端点形如
 | 帧率 | 输出固定 **24 fps**（和 H3 一致，拼接不会有 25fps 那个坑） |
 | 素材 | 首帧 / 尾帧 与 参考图 / 参考视频 / 参考音频 **互斥**；图片与音频可内联 `data:`，**视频只收公网 URL 或 `oss://`** |
 | 上限 | 参考图 ≤50、参考视频 ≤10（总 ≤45s）、参考音频 ≤10（总 ≤45s） |
-| 设置页 | **阿里云百炼** → 接口地址（base_url，域名里已含业务空间与地域）/ API Key / 默认模型（默认 `happywan-prime`） |
+| 设置页 | **阿里云百炼** → 接口地址（base_url，域名里已含业务空间与地域）/ API Key / 默认模型（默认 `happywan`） |
+| 模型名 | **实测套餐域名（`token-plan.…`）只认 `happywan`**；`happywan-prime` / `happywan-prime-us` 返回 `Model not exist`，业务空间域名下可能可用 |
 
 节点把「模式」和 `reference_task_type` 绑死，避免拼出非法组合：文生 / 首帧 / 尾帧 / 首尾帧 = `auto`，
 参考素材 = `reference`，视频编辑 = `edit`（强制 `ratio=adaptive`、`duration=-1`），视频延长 = `extend`（强制 `adaptive`）。
