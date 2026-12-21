@@ -323,7 +323,7 @@ app.registerExtension({
       name: "默认模型",
       category: ["方舟 Ark","视频","默认模型"],
       type: "text",
-      defaultValue: "doubao-seedance-2-5-flash-261115",
+      defaultValue: "doubao-seedance-2-6-flash-261215",
       tooltip: "ArkVideo 节点的初始模型（可改；节点上也能覆盖）。",
       onChange(value) {
         void adoptVisible("arkVideoModel", value);

@@ -96,7 +96,7 @@ class StoreTest(unittest.TestCase):
     def test_model_defaults_read_back_the_shipped_values(self):
         state = presence(self.path)
         self.assertEqual(state["ark"]["imageModel"], "doubao-seedream-5-0-pro")
-        self.assertEqual(state["ark"]["videoModel"], "doubao-seedance-2-5-flash-261115")
+        self.assertEqual(state["ark"]["videoModel"], "doubao-seedance-2-6-flash-261215")
         self.assertEqual(state["openai"]["model"], "gpt-image-2.6-sunburst")
 
     def test_no_temporary_files_are_left_behind(self):

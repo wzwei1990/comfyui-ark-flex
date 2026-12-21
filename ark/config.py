@@ -57,7 +57,7 @@ REFS_MODES = ("json", "multipart", "none")
 
 #: Initial model names for the Settings dialog; every one of them is editable.
 ARK_IMAGE_MODEL_DEFAULT = "doubao-seedream-5-0-pro"
-ARK_VIDEO_MODEL_DEFAULT = "doubao-seedance-2-5-flash-261115"
+ARK_VIDEO_MODEL_DEFAULT = "doubao-seedance-2-6-flash-261215"
 OPENAI_MODEL_DEFAULT = "gpt-image-2.6-sunburst"
 SAND_VIDEO_MODEL_DEFAULT = "magi-2"
 

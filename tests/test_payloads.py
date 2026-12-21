@@ -45,6 +45,14 @@ class VideoDerivationTest(unittest.TestCase):
         self.assertEqual(video_module.duration_for(0, 1, 24), 4, "Ark's floor")
         self.assertEqual(video_module.duration_for(900, 5, 24), 30, "Ark's ceiling")
 
+    def test_seedance_26_family_never_asks_for_480p(self):
+        self.assertEqual(video_module.VIDEO_MODELS[0], "doubao-seedance-2-6-flash-261215")
+        self.assertEqual(video_module.supported_resolution("doubao-seedance-2-6-flash-261215", "480p"), "720p")
+        self.assertEqual(video_module.supported_resolution("doubao-seedance-2-6-261215", "480p"), "720p")
+        self.assertEqual(video_module.supported_resolution("doubao-seedance-2-6-flash-261215", "4k"), "1080p")
+        self.assertEqual(video_module.supported_resolution("doubao-seedance-2-6-261215", "4k"), "4k")
+        self.assertEqual(video_module.supported_resolution("doubao-seedance-2-5-flash-261115", "480p"), "480p")
+
 
 class MultipartTest(unittest.TestCase):
     def test_fields_and_files_are_framed_for_images_edits(self):

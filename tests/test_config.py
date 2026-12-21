@@ -122,7 +122,7 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(defaults(config)["image"], ARK_STANDARD)
 
     def test_model_defaults_are_shipped_values_and_editable(self):
-        self.assertEqual(ark_models({}), {"image": "doubao-seedream-5-0-pro", "video": "doubao-seedance-2-5-flash-261115"})
+        self.assertEqual(ark_models({}), {"image": "doubao-seedream-5-0-pro", "video": "doubao-seedance-2-6-flash-261215"})
         edited = {"ark": {"image_model": "doubao-seedream-4-5", "video_model": "doubao-seedance-2-0-260128"}}
         self.assertEqual(ark_models(edited), {"image": "doubao-seedream-4-5", "video": "doubao-seedance-2-0-260128"})
         self.assertEqual(openai_model({}), "gpt-image-2.6-sunburst")

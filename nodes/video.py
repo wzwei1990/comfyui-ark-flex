@@ -30,6 +30,8 @@ except Exception:  # pragma: no cover - depends on the host
     HAS_VIDEO_TYPE = False
 
 VIDEO_MODELS = [
+    "doubao-seedance-2-6-flash-261215",
+    "doubao-seedance-2-6-261215",
     "doubao-seedance-2-5-flash-261115",
     "doubao-seedance-2-5-260628",
     "doubao-seedance-2-0-260128",
@@ -76,6 +78,22 @@ def resolution_for(width: int, height: int, fallback: str = "720p") -> str:
     if long_side >= 1280:
         return "720p"
     return "480p"
+
+
+def supported_resolution(model: str, resolution: str) -> str:
+    """Lift a tier the chosen Seedance model does not offer to the nearest one it does.
+
+    Seedance-2.6 and 2.6-flash start at 720p (no 480p); 2.6-flash tops out at
+    1080p. A caller mapping a small pixel frame would otherwise ask for 480p
+    and get a 400 from the service.
+    """
+    name = (model or "").lower()
+    if name.startswith("doubao-seedance-2-6"):
+        if resolution == "480p":
+            return "720p"
+        if resolution == "4k" and "flash" in name:
+            return "1080p"
+    return resolution
 
 
 def duration_for(length: int, duration: int, fps: int = 24) -> int:
@@ -175,7 +193,7 @@ class ArkVideo:
                 "prompt": ("STRING", {"default": "", "multiline": True}),
                 "model": (options, {"default": default_model}),
                 "mode": (MODES, {"default": MODES[0]}),
-                "resolution": (RESOLUTIONS, {"default": "720p"}),
+                "resolution": (RESOLUTIONS, {"default": "720p", "tooltip": "Seedance-2.6 系列没有 480p：选 480p 会自动升到 720p；2.6-flash 只支持 720p / 1080p。"}),
                 "ratio": (RATIOS, {"default": "16:9"}),
                 "duration": ("INT", {"default": 5, "min": 4, "max": 30}),
                 "width": ("INT", {"default": 0, "min": 0, "max": 4096,
@@ -198,7 +216,7 @@ class ArkVideo:
                 "custom_model": ("STRING", {"default": "", "tooltip": "填了就用它（端点 id 或新模型名）。"}),
                 "first_frame": ("IMAGE",),
                 "last_frame": ("IMAGE",),
-                "ref_image1": ("IMAGE", {"tooltip": "可接批次（ImageBatch）：批次里的每一帧都会成为一张参考图。Seedance-2.5 上限 30 张、2.5-flash 10 张、2.0 系列 9 张。"}),
+                "ref_image1": ("IMAGE", {"tooltip": "可接批次（ImageBatch）：批次里的每一帧都会成为一张参考图。Seedance-2.6 / 2.5 上限 30 张，2.6-flash / 2.5-flash 10 张，2.0 系列 9 张。"}),
                 "ref_image2": ("IMAGE",),
                 "ref_image3": ("IMAGE",),
                 "ref_video_url": ("STRING", {"default": "", "tooltip": "参考视频：公网 HTTPS 直链或 asset://<素材ID>。方舟不接受内联视频、也不支持用 Bearer Key 直接上传本地文件（要进素材库得走 OpenAPI 签名）。"}),
@@ -252,11 +270,12 @@ class ArkVideo:
                 "请给视频节点选 standard 或 agent-plan。"
             )
         ratio_value = ratio_for(width, height, ratio)
-        resolution_value = resolution_for(width, height, resolution)
+        model_name = model_id(model, custom_model)
+        resolution_value = supported_resolution(model_name, resolution_for(width, height, resolution))
         seconds = duration_for(length, duration, fps)
         first_frame_mode = mode in (MODES[1], MODES[2])
         payload: dict[str, Any] = {
-            "model": model_id(model, custom_model),
+            "model": model_name,
             "content": build_content(
                 prompt=prompt,
                 mode=mode,
@@ -318,4 +337,4 @@ class ArkVideo:
         return (str(path),)
 
 
-__all__ = ["ArkVideo", "VIDEO_MODELS", "MODES", "build_content"]
+__all__ = ["ArkVideo", "VIDEO_MODELS", "MODES", "build_content", "supported_resolution"]

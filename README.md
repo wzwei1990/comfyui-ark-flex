@@ -38,6 +38,8 @@ A standard key against the plan URL returns **403**, and vice versa. Most packs 
 | `doubao-seedream-5-0-pro` (images) | **Agent Plan** | 404 `InvalidEndpointOrModel.NotFound` on standard |
 | `doubao-seedance-2-5-flash-261115` (video) | **Standard** | 404 `UnsupportedModel: does not support the agent plan feature` on plan |
 
+`ArkVideo` now defaults to `doubao-seedance-2-6-flash-261215` (Doubao-Seedance-2.6-flash: 720p / 1080p, 4–30 s at 24 fps, up to 10 reference images, 5 reference videos and 5 reference audios). The 2.5 and 2.0 models stay in the node's dropdown.
+
 So the usual setup is *images on the plan surface, video on standard* (`defaults.image = agent-plan`, `defaults.video = standard`); the node's `profile` starts from those fields.
 
 Also: **first-frame / first+last modes must not send `ratio`** — Ark returns `400 InvalidParameter.TaskTypeConstraint` because the ratio follows the conditioning image. The node now omits it in those modes.
@@ -125,7 +127,7 @@ Start with `json`; if an image-to-image call returns 400 / 415 / "unsupported", 
 
 - `ArkImage`: the `size` preset, or `width` + `height` (both above zero; **Ark requires multiples of 16**).
 - `OpenAIImage`: a `size` string such as `1024x1024`, or `width` + `height` (no 16-multiple rule).
-- `ArkVideo`: `width`/`height` map onto Ark's `ratio` + resolution tier; `length` (frames) becomes 4–30 seconds via `fps`.
+- `ArkVideo`: `width`/`height` map onto Ark's `ratio` + resolution tier; `length` (frames) becomes 4–30 seconds via `fps`. Seedance-2.6 models have no 480p tier, so a mapped 480p is raised to 720p (2.6-flash supports 720p / 1080p only).
 - `SandVideo`: same pixel→`ratio` and frames→seconds mapping, but **resolution is pinned to `1080p`** (the only tier the service accepts) and `ratio` is **always sent** — Magi does not derive it from the first frame, unlike Seedance.
 
 ## Reference media: count is not fixed; video must be uploaded first
@@ -149,13 +151,13 @@ Ark's omni-reference task takes the same two part shapes as images:
 | --- | --- |
 | Video URL | **public HTTPS** or **`asset://<asset id>`**; **base64 is not accepted** |
 | Audio URL | public HTTPS / `asset://` / **`data:audio/wav|mp3;base64,…`** (≤15 MB, inlineable) |
-| Counts (Seedance-2.5 / 2.5-flash / 2.0) | images 30 / 10 / 9; videos 10 / 5 / 3; audios 10 / 5 / 3 |
+| Counts (Seedance-2.6 / 2.5 · 2.6-flash / 2.5-flash · 2.0) | images 30 / 10 / 9; videos 10 / 5 / 3; audios 10 / 5 / 3 |
 | Video spec | mp4/mov, ≤200 MB each, 2–30 s (2.0: 2–15 s), total ≤30 s (2.0: ≤15 s), 24–60 fps, 300–6000 px |
 | Audio spec | wav/mp3, ≤15 MB each, 2–30 s (2.0: 2–15 s) |
 | Task types | first-frame / first+last / omni-reference are **mutually exclusive** |
 | Real faces | reference images/videos containing **real human faces are rejected** (the platform offers preset avatars and licensed assets instead; 3D character faces are unaffected) |
 
-**Local video:** Ark has no "upload media with the Bearer key" endpoint — getting into `asset://` means the **asset-library OpenAPI** (`CreateAssetGroup` + `CreateAsset`, AK/SK signed, asynchronous ingest, and it takes a public URL rather than bytes). So `ArkVideo`'s `ref_video_url` accepts a public URL or an existing `asset://`; a local file must be hosted as an HTTPS link first. Reference **audio** is not affected — `ref_audio_path` is inlined.
+**Local video:** still not supported with Seedance-2.6 / 2.6-flash — the task API takes a reference video only as a public URL or an `asset://` id, never Base64 or local bytes. Ark has no "upload media with the Bearer key" endpoint — getting into `asset://` means the **asset-library OpenAPI** (`CreateAssetGroup` + `CreateAsset`, AK/SK signed, asynchronous ingest, and it takes a public URL rather than bytes). So `ArkVideo`'s `ref_video_url` accepts a public URL or an existing `asset://`; a local file must be hosted as an HTTPS link first. Reference **audio** is not affected — `ref_audio_path` is inlined.
 
 ## Aliyun HappyWan: workspace-scoped host and uppercase task states
 

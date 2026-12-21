@@ -38,6 +38,8 @@ ArkFlex
 | `doubao-seedream-5-0-pro`（图片） | **Agent Plan** | 标准入口 404 `InvalidEndpointOrModel.NotFound` |
 | `doubao-seedance-2-5-flash-261115`（视频） | **标准 API** | Agent Plan 404 `UnsupportedModel: does not support the agent plan feature` |
 
+`ArkVideo` 的默认视频模型现在是 `doubao-seedance-2-6-flash-261215`（Doubao-Seedance-2.6-flash：720p / 1080p，4–30 秒、24fps，参考素材上限 10 张图 / 5 个视频 / 5 段音频）；2.5 与 2.0 系列仍保留在节点下拉里。
+
 所以典型配置就是**图片走 plan、视频走 standard**（`defaults.image = agent-plan`、`defaults.video = standard`）。节点上的 `profile` 默认值取自这两个字段。
 
 另外：**首帧 / 首尾帧模式不能传 `ratio`** —— 方舟会返回 `400 InvalidParameter.TaskTypeConstraint`，宽高比跟随首帧图；节点已自动省略。
@@ -128,7 +130,7 @@ git clone https://github.com/wzwei1990/comfyui-ark-flex.git ComfyUI-ArkFlex
 
 - `ArkImage`：`size` 预设，或同时填 `width`/`height`（两者都 >0 才生效；**方舟要求 16 的倍数**）。
 - `OpenAIImage`：`size` 字符串（如 `1024x1024`），或 `width`/`height` 覆盖（不限 16 的倍数）。
-- `ArkVideo`：`width`/`height` 会映射到方舟的 `ratio` + 分辨率档，`length`（帧）按 `fps` 换算成 4–30 秒。
+- `ArkVideo`：`width`/`height` 会映射到方舟的 `ratio` + 分辨率档，`length`（帧）按 `fps` 换算成 4–30 秒。Seedance-2.6 系列没有 480p 档：由尺寸推出来的 480p 会自动升到 720p（2.6-flash 只支持 720p / 1080p）。
 - `SandVideo`：同样把 `width`/`height` 映射成 `ratio`，`length` 换算成 4–30 秒；但 **分辨率固定 `1080p`**（服务端只收这一档），`ratio` 也**必须每次都传**（Magi 不会像 Seedance 那样从首帧图推导，首尾帧模式下也照传）。
 
 ## 参考素材：数量不固定，视频要先上传
@@ -152,13 +154,13 @@ ComfyUI 没有"动态数量的输入口"，所以两个视频节点都按下面�
 | --- | --- |
 | 视频 URL | **公网 HTTPS 直链** 或 **`asset://<素材ID>`**；**不支持 base64** |
 | 音频 URL | 公网 HTTPS / `asset://` / **`data:audio/wav|mp3;base64,…`**（≤15MB，可内联） |
-| 数量（Seedance-2.5 / 2.5-flash / 2.0） | 参考图 30 / 10 / 9 张；参考视频 10 / 5 / 3 个；参考音频 10 / 5 / 3 段 |
+| 数量（Seedance-2.6 / 2.5 · 2.6-flash / 2.5-flash · 2.0） | 参考图 30 / 10 / 9 张；参考视频 10 / 5 / 3 个；参考音频 10 / 5 / 3 段 |
 | 视频规格 | mp4/mov，单个 ≤200MB，2–30 秒（2.0 系列 2–15 秒），总时长 ≤30 秒（2.0 ≤15 秒），24–60 fps，300–6000 px |
 | 音频规格 | wav/mp3，单段 ≤15MB，2–30 秒（2.0 系列 2–15 秒） |
 | 三场景 | `首帧` / `首尾帧` / `全模态参考` **互斥**，不能混 |
 | 真人脸 | **不接受含真人人脸的参考图/视频**（平台另有预置虚拟人像 / 授权素材方案；3D 角色脸不受影响） |
 
-**本地视频怎么办**：方舟没有"用一个 Bearer Key 直接上传媒体"的接口——进 `asset://` 要走**素材库 OpenAPI**（`CreateAssetGroup` + `CreateAsset`，AK/SK 签名、异步入库、而且要求传入的是公网 URL，不接受 base64）。所以 `ArkVideo` 的 `ref_video_url` 只收公网 URL / 已有的 `asset://`；**本地视频想用，先自己托管成 HTTPS 直链**。参考音频不受这个限制——`ref_audio_path` 会直接内联。
+**本地视频怎么办**：Seedance-2.6 / 2.6-flash 仍然不行——创建任务接口的参考视频只收公网 URL 或 `asset://<素材ID>`，不接受 Base64 或本地文件字节。方舟没有"用一个 Bearer Key 直接上传媒体"的接口——进 `asset://` 要走**素材库 OpenAPI**（`CreateAssetGroup` + `CreateAsset`，AK/SK 签名、异步入库、而且要求传入的是公网 URL，不接受 base64）。所以 `ArkVideo` 的 `ref_video_url` 只收公网 URL / 已有的 `asset://`；**本地视频想用，先自己托管成 HTTPS 直链**。参考音频不受这个限制——`ref_audio_path` 会直接内联。
 
 ## 阿里云百炼 HappyWan：业务空间专属域名 + 大写状态
 
