@@ -15,7 +15,9 @@ import { app } from "../../scripts/app.js";
 // /arkflex/settings (which writes the pack's config.json) and the field is
 // replaced by a marker. Nothing secret stays in comfy.settings.json, so
 // deleting the node folder is a complete uninstall.
-const ENDPOINT = "/arkflex/settings";
+// ComfyUI may be mounted under a prefix (e.g. /comfyui/ inside the DSH panel);
+// resolve against document.baseURI so the request follows that prefix.
+const ENDPOINT = new URL("arkflex/settings", document.baseURI).pathname;
 
 // Must match the marker string the dialog writes; it is never sent as a key.
 const MARKER = "✅ 已保存到 config.json（卸载插件即清除）";
