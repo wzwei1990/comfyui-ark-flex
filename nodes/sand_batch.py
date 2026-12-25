@@ -40,7 +40,7 @@ from .common import (
     safe_stem,
     tensor_to_data_url,
 )
-from .sand_video import MAX_REF_IMAGES, RATIOS, SAND_MODELS, SAND_RESOLUTION, TRISTATE, duration_for
+from .sand_video import MAX_REF_IMAGES, MAX_TEXT_CHARS, RATIOS, SAND_MODELS, SAND_RESOLUTION, TRISTATE, duration_for
 
 #: Batch rows accept text plus reference media; the service caps images at 10.
 BATCH_MODES = ["文生视频 / text", "参考素材 / reference"]
@@ -76,6 +76,8 @@ def build_batch_body(
 
     parts: list[dict[str, Any]] = []
     text = (prompt or "").strip()
+    if len(text) > MAX_TEXT_CHARS:
+        raise ArkError(f"提示词过长：{len(text)} 个字符，超过 Sand 单条 15,000 字符上限。")
     if text:
         parts.append({"type": "text", "text": text})
     if mode.startswith("参考"):
@@ -197,8 +199,8 @@ class SandBatchSubmit:
                 "prompt": ("STRING", {"default": "", "multiline": True}),
                 "model": (options, {"default": start}),
                 "mode": (BATCH_MODES, {"default": BATCH_MODES[0]}),
-                "ratio": (RATIOS, {"default": "16:9"}),
-                "duration": ("INT", {"default": 5, "min": 4, "max": 30}),
+                "ratio": (RATIOS, {"default": "16:9", "tooltip": "输出画幅比例（必传）；adaptive = 让模型自动选比例。"}),
+                "duration": ("INT", {"default": 5, "min": -1, "max": 30, "tooltip": "秒：4–30；-1 = 智能时长（由模型在支持范围内自选）。"}),
                 "generate_audio": ("BOOLEAN", {"default": True}),
                 "enhance_prompt": (TRISTATE, {"default": TRISTATE[0]}),
                 "completion_window": (COMPLETION_WINDOWS, {"default": "72h",

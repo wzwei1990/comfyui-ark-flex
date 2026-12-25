@@ -171,7 +171,7 @@ class FakeClient:
 
 class FakeEndpoint:
     name = "sand"
-    base_url = "https://api.sandai.cn"
+    base_url = "https://api.sand.ai"
 
 
 class BatchNodesTest(unittest.TestCase):

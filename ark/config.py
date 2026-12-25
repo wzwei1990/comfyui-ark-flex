@@ -34,7 +34,10 @@ ARK_BASE_URLS = {ARK_STANDARD: STANDARD_BASE_URL, ARK_PLAN: AGENT_PLAN_BASE_URL}
 #: same `/contents/generations/tasks` paths and content[]/ratio/duration body, so
 #: one client serves both — only the host, the model names and a few parameter
 #: rules differ (1080p only, ratio always required).
-SAND_BASE_URL = "https://api.sandai.cn/compatible/ark/api/v3"
+#: Latest platform.sand.ai docs: https://api.sand.ai/compatible/ark/api/v3.
+#: Existing CN keys issued on api.sandai.cn must keep that base_url in config.json
+#: (api.sand.ai rejects them with 401 invalid_api_key).
+SAND_BASE_URL = "https://api.sand.ai/compatible/ark/api/v3"
 SAND = "sand"
 
 #: OpenList：把本地参考视频上传到网盘，并换回可被 Seedance 拉取的签名直链。

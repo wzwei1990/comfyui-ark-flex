@@ -131,14 +131,14 @@ git clone https://github.com/wzwei1990/comfyui-ark-flex.git ComfyUI-ArkFlex
 - `ArkImage`：`size` 预设，或同时填 `width`/`height`（两者都 >0 才生效；**方舟要求 16 的倍数**）。
 - `OpenAIImage`：`size` 字符串（如 `1024x1024`），或 `width`/`height` 覆盖（不限 16 的倍数）。
 - `ArkVideo`：`width`/`height` 会映射到方舟的 `ratio` + 分辨率档，`length`（帧）按 `fps` 换算成 4–30 秒。Seedance-2.6 系列没有 480p 档：由尺寸推出来的 480p 会自动升到 720p（2.6-flash 只支持 720p / 1080p）。
-- `SandVideo`：同样把 `width`/`height` 映射成 `ratio`，`length` 换算成 4–30 秒；但 **分辨率固定 `1080p`**（服务端只收这一档），`ratio` 也**必须每次都传**（Magi 不会像 Seedance 那样从首帧图推导，首尾帧模式下也照传）。
+- `SandVideo`：同样把 `width`/`height` 映射成 `ratio`，`length` 换算成 4–30 秒；也支持 `ratio=adaptive`、`duration=-1`（让模型自选时长）。**分辨率固定 `1080p`**，`ratio` **必须每次都传**（Magi 不会像 Seedance 那样从首帧图推导，首尾帧模式下也照传）。
 
 ## 参考素材：数量不固定，视频要先上传
 
 ComfyUI 没有"动态数量的输入口"，所以两个视频节点都按下面的方式给到**不限个数**的参考图：
 
 1. **接批次**。`ref_image1..3` 每个口都可以接 `ImageBatch` 链（或任何输出批次 IMAGE 的节点）。节点会把批次按帧展开——批次里 5 帧就是 5 张参考图，3 个口 × N 帧全部累计。单任务上限 10 张（服务端限制），超了会在提交前报错，不会白扣费。
-2. **参考视频 / 参考音频**（`SandVideo`）。本地参考视频（`ref_video_path`）复用与 ArkVideo / HappyWanVideo 相同的 OpenList 内容寻址上传：已存在就复用并重新取签名直链，不存在才上传；签名 HTTPS URL 直接作为 `reference_video`（与 `ref_video_url` 二选一，仅参考素材模式）。本地参考音频（`ref_audio_path`）仍 `POST /v1/assets` 上传拿 id，再以 `asset://<id>` 引用；也都可以直接填公网 HTTPS 直链或已有的 `asset://`。素材上限：视频 MP4/MOV ≤200MB、2–30 秒；音频 WAV/MP3 ≤15MB、2–30 秒。
+2. **参考视频 / 参考音频**（`SandVideo`）。本地参考视频（`ref_video_path`）复用与 ArkVideo / HappyWanVideo 相同的 OpenList 内容寻址上传：已存在就复用并重新取签名直链，不存在才上传；签名 HTTPS URL 直接作为 `reference_video`（与 `ref_video_url` 二选一，仅参考素材模式）。本地参考音频（`ref_audio_path`）仍 `POST /v1/assets` 上传拿 id，再以 `asset://<id>` 引用；也都可以直接填公网 HTTPS 直链（允许签名 query，但必须无需 Cookie/额外头即可下载）或已有的 `asset://`。最新文档上限：参考图 ≤10 张；参考视频 ≤5 段、每段 2–30 秒且合计 ≤30 秒、MP4/MOV ≤200MB；参考音频 ≤5 段、合计 ≤30 秒、WAV/MP3 ≤15MB；提示词 ≤15,000 字符。
 3. **混用规则**：`参考素材` 模式可以混（图 + 视频 + 音频）；`首帧` / `首尾帧` 模式**不能**混入参考素材，混了会在本地就报错（服务端也会拒）。
 
 ## 方舟（Seedance）的参考视频也一样：能传，但要先有 URL
@@ -215,17 +215,19 @@ Sand 的离线批量（`POST /v2/batches`）把 JSONL 里的任务交给**闲时
 
 ## Sand AI（Magi）的几点不一样
 
-Sand AI 在 `api.sandai.cn` 上提供**方舟兼容**接口（`/compatible/ark/api/v3`，请求体与 `/contents/generations/tasks` 一致），所以 `SandVideo` 复用了同一个客户端与轮询。写在代码里的差异只有这些：
+最新官方文档（platform.sand.ai）主推**原生 `POST /v2/generations`**（`parts[]` / `aspectRatio` / `generateAudio` / `enhancePrompt`），同时仍完整保留 **Ark 兼容接口** `POST /compatible/ark/api/v3/contents/generations/tasks`（`content[]` / `ratio` / `generate_audio` / `enhance_prompt`）。`SandVideo` 走的是 Ark 兼容接口，因此复用了同一套客户端与轮询。域名注意：官方新文档用 `https://api.sand.ai/compatible/ark/api/v3`（代码默认已更新），但用旧 `api.sandai.cn` 签发的 Key 必须继续把 `sand.base_url` 配成 `https://api.sandai.cn/compatible/ark/api/v3`（实测旧 Key 打新域名会 401 invalid_api_key）。写在代码里的差异只有这些：
 
 | | 方舟 Seedance | Sand AI Magi |
 | --- | --- | --- |
 | 分辨率 | 480p / 720p / 1080p 三档 | **只有 1080p** |
-| `ratio` | 首帧 / 首尾帧模式**不能传**（会 400） | **必须传**，首尾帧模式也一样 |
+| `ratio` | 首帧 / 首尾帧模式**不能传**（会 400） | **必须传**（固定比例或 `adaptive`），首尾帧模式也一样 |
+| `duration` | 4–30 秒 | 4–30 秒或 `-1`（模型自选） |
 | 参数名 | `generate_audio` | 同 Ark，额外有 `enhance_prompt` |
 | 终态 | `failed` | 多一个 `expired`（客户端已按失败处理） |
-| 参考素材 | 参考图 data URL | 参考图 data URL；本地**视频**经共享 OpenList 内容寻址复用 → 签名 HTTPS 直链（也可填公网直链/已有 asset://）；本地**音频**仍 `POST /v1/assets` 上传成 `asset://<id>`。单任务参考图上限 10 张 |
+| 参考素材 | 参考图 data URL | 参考图（≤10 张）data URL；本地**视频**（≤5 段、每段 2–30s 且总 ≤30s）经共享 OpenList 内容寻址复用 → 签名 HTTPS 直链（也可填公网直链/已有 asset://）；本地**音频**（≤5 段、总 ≤30s）仍 `POST /v1/assets` 上传成 `asset://<id>`。提示词 ≤15,000 字符 |
+| 任务类型 | 支持独立 `edit` 等 | Ark 兼容的 `omni_reference_task_type` **只支持 `auto`**（没有独立 edit 类型）；编辑类请用 Seedance/HappyWan 的 `video.edit` |
 
-官方文档里的**离线批量**（`/v2/batches`，上传 JSONL、闲时算力、按行扣费、完成窗口 1h–168h）不适合放进节点图：它不是同步出片接口。批量请直接用 HTTP/脚本，`SandVideo` 只走在线接口 `POST /v2/generations`（= 方舟兼容的 `/contents/generations/tasks`）。
+官方文档里的**离线批量**（`/v2/batches`，上传 JSONL、闲时算力、按行扣费、完成窗口 1h–168h）不适合放进节点图：它不是同步出片接口。批量请直接用 HTTP/脚本；`SandVideo` 只走在线的 Ark 兼容接口 `/compatible/ark/api/v3/contents/generations/tasks`（原生在线接口 `POST /v2/generations` 暂未切换）。另外最新文档写明：结果 `video_url` 有效期 1 小时，任务创建不是幂等的，超时重发可能重复扣费。
 
 ## 卸载
 

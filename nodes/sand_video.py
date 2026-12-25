@@ -1,14 +1,21 @@
 """Video generation on Sand AI (Magi), through its Ark-compatible surface.
 
-Sand AI publishes a **Volcengine-Ark-compatible** dialect on `api.sandai.cn`, so
-the client, the polling loop and the content[] shape are shared with the Ark
-video node. What differs is written down here instead of guessed:
+Sand AI publishes a **Volcengine-Ark-compatible** dialect (CN endpoint
+`api.sandai.cn/compatible/ark/api/v3`; the newest global docs at
+platform.sand.ai use `api.sand.ai` and additionally describe a native
+`/v2/generations` API). The keys are region/platform bound — keep the base_url
+configured for the account. This node uses the Ark-compatible surface, which
+the latest docs still document, so the client, polling loop and content[]
+shape are shared with the Ark video node. What differs is written down here
+instead of guessed:
 
 * one model family (`magi-2`), no Seedance ids;
 * `resolution` only accepts `1080p` (there is no 480p/720p tier);
 * `ratio` is **required on every task**, including first-frame / first+last
   (Ark forbids it there and derives the ratio from the image);
-* `enhance_prompt` exists, and leaving it out means "use the model's default";
+* `ratio` also accepts `adaptive`, and `duration` accepts 4–30 or -1 (model chooses);
+* `enhance_prompt` exists (optional boolean), leaving it out means "use the model's default";
+* prompt ≤15,000 code points; references: ≤10 images, ≤5 videos (2–30 s each, ≤30 s total), ≤5 audios (≤30 s total);
 * images may be sent inline as `data:<mime>;base64,...`, so a local IMAGE tensor
   needs no upload step;
 * reference *video* and *audio* have no inline form. A local **video** reuses
@@ -54,11 +61,14 @@ SAND_MODELS = ["magi-2"]
 
 MODES = ["文生视频 / text", "首帧 / first_frame", "首尾帧 / first_and_last", "参考素材 / reference"]
 
-#: Service limits: images per task, and the byte/duration ceilings on video/audio.
+#: Service limits from the latest Sand docs (native v2 and Ark compatibility agree).
 MAX_REF_IMAGES = 10
+MAX_REF_VIDEOS = 5
+MAX_REF_AUDIOS = 5
+MAX_TEXT_CHARS = 15000
 
-#: Sand's ratio vocabulary (it has no `adaptive`).
-RATIOS = ["16:9", "9:16", "4:3", "1:1", "3:4", "21:9"]
+#: Sand's ratio vocabulary (latest docs: fixed ratios plus `adaptive`).
+RATIOS = ["16:9", "9:16", "4:3", "1:1", "3:4", "21:9", "adaptive"]
 
 #: The only resolution Sand accepts today.
 SAND_RESOLUTION = "1080p"
@@ -77,7 +87,14 @@ _ASPECTS = [
 
 
 def ratio_for(width: int, height: int, fallback: str = "16:9") -> str:
-    """The Sand ratio closest to the requested pixel frame (by log distance)."""
+    """The Sand ratio closest to the requested pixel frame (by log distance).
+
+    An explicit ``adaptive`` choice wins even when pixel dimensions are supplied:
+    Studio always injects width/height, so otherwise the node could never ask
+    Sand to select the aspect ratio automatically.
+    """
+    if fallback == "adaptive":
+        return "adaptive"
     w, h = int(width), int(height)
     if w <= 0 or h <= 0:
         return fallback if fallback in RATIOS else "16:9"
@@ -87,13 +104,17 @@ def ratio_for(width: int, height: int, fallback: str = "16:9") -> str:
 
 
 def duration_for(length: int, duration: int, fps: int = 24) -> int:
-    """Seconds from either an explicit frame count or the duration widget."""
+    """Seconds from frames or the duration widget; -1 = let Sand choose (4–30 s)."""
     frames = int(length or 0)
     if frames > 0:
         seconds = round(frames / max(1, int(fps or 24)))
-    else:
-        seconds = int(duration or 5)
-    return max(4, min(30, seconds))
+        return max(4, min(30, seconds))
+    value = int(duration if duration is not None else 5)
+    if value == -1:
+        return -1
+    if value == 0:
+        value = 5
+    return max(4, min(30, value))
 
 
 def build_content(
@@ -114,6 +135,8 @@ def build_content(
     """
     content: list[dict[str, Any]] = []
     text = (prompt or "").strip()
+    if len(text) > MAX_TEXT_CHARS:
+        raise ArkError(f"提示词过长：{len(text)} 个字符，超过 Sand 单条 15,000 字符上限。")
     if text:
         content.append({"type": "text", "text": text})
 
@@ -175,9 +198,10 @@ def build_payload(
     """The request body, split out so its Sand-specific rules are testable.
 
     Rules that are *not* Ark's, and the reason this function exists:
-    `ratio` is unconditional (Sand never derives it from the first frame),
-    `resolution` is pinned to the one value the service accepts, and
-    `enhance_prompt` is only sent when the user overrode the model default.
+    `ratio` is unconditional (Sand never derives it from the first frame; latest
+    docs add `adaptive`), `duration` may be -1 (model chooses), `resolution` is
+    pinned to the one value the service accepts, and `enhance_prompt` is only
+    sent when the user overrode the model default.
     """
     payload: dict[str, Any] = {
         "model": model_id(model, custom_model),
@@ -224,13 +248,13 @@ class SandVideo:
                 "prompt": ("STRING", {"default": "", "multiline": True}),
                 "model": (options, {"default": start}),
                 "mode": (MODES, {"default": MODES[0]}),
-                "ratio": (RATIOS, {"default": "16:9"}),
-                "duration": ("INT", {"default": 5, "min": 4, "max": 30}),
+                "ratio": (RATIOS, {"default": "16:9", "tooltip": "输出画幅比例（必传）；adaptive = 让模型自动选比例。"}),
+                "duration": ("INT", {"default": 5, "min": -1, "max": 30, "tooltip": "秒：4–30；-1 = 智能时长（由模型在支持范围内自选）。有 length 帧数时以帧数换算为准。"}),
                 "width": ("INT", {"default": 0, "min": 0, "max": 4096,
                                   "tooltip": "0 = 用 ratio；由流程按画布比例推导时填这里（两者都要 >0），会自动映射到最接近的 ratio。"}),
                 "height": ("INT", {"default": 0, "min": 0, "max": 4096}),
                 "length": ("INT", {"default": 0, "min": 0, "max": 1200,
-                                   "tooltip": "0 = 用 duration（秒）。填帧数时按 fps 换算成秒（4–30 秒）。"}),
+                                   "tooltip": "0 = 用 duration（秒）；填帧数时按 fps 换算成秒（4–30 秒），优先于 duration。"}),
                 "fps": ("INT", {"default": 24, "min": 1, "max": 60}),
                 "generate_audio": ("BOOLEAN", {"default": True,
                                                "tooltip": "关闭后成片无音轨；仍可传参考音频（本节点暂未提供该输入）。"}),
@@ -253,9 +277,9 @@ class SandVideo:
                 "ref_image1": ("IMAGE", {"tooltip": "可接批次（ImageBatch）：批次里的每一帧都会成为一张参考图，服务端单任务上限 10 张。"}),
                 "ref_image2": ("IMAGE",),
                 "ref_image3": ("IMAGE",),
-                "ref_video_path": ("STRING", {"default": "", "tooltip": "本地参考视频（MP4/MOV，2–30 秒，≤200MB）：绝对路径或 ComfyUI input 目录下的文件名。相同内容复用已上传文件（内容寻址）；节点经 OpenList 上传百度网盘后拿签名直链作为 reference_video。与 ref_video_url 二选一，仅「参考素材 / reference」模式生效；需先在设置 → OpenList 配置地址与 Token。"}),
-                "ref_video_url": ("STRING", {"default": "", "tooltip": "或填公网 HTTPS 直链 / 已上传的 asset://<id>；填了就不上传本地文件；与 ref_video_path 二选一。"}),
-                "ref_audio_path": ("STRING", {"default": "", "tooltip": "本地参考音频路径（WAV/MP3，2–30 秒，≤15MB），同样先上传再引用。"}),
+                "ref_video_path": ("STRING", {"default": "", "tooltip": "本地参考视频（MP4/MOV，2–30 秒，≤200MB；多段参考单次总时长 ≤30 秒，最多 5 段）：绝对路径或 ComfyUI input 目录下的文件名。相同内容复用已上传文件（内容寻址）；节点经 OpenList 上传百度网盘后拿签名直链作为 reference_video。与 ref_video_url 二选一，仅「参考素材 / reference」模式生效；需先在设置 → OpenList 配置地址与 Token。"}),
+                "ref_video_url": ("STRING", {"default": "", "tooltip": "或填公网 HTTPS 直链（允许签名 query，不能要 Cookie/额外头）/ 已上传的 asset://<id>；填了就不上传本地文件；与 ref_video_path 二选一。"}),
+                "ref_audio_path": ("STRING", {"default": "", "tooltip": "本地参考音频路径（WAV/MP3，≤30 秒，≤15MB；多段合计 ≤30 秒，最多 5 段），同样先上传再引用。"}),
                 "ref_audio_url": ("STRING", {"default": "", "tooltip": "或填公网 HTTPS 直链 / asset://<id>。"}),
             },
         }

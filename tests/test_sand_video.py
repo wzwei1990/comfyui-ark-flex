@@ -155,6 +155,26 @@ class SandPayloadTest(unittest.TestCase):
         self.assertEqual(sand.duration_for(120, 5, 24), 5, "frames win over the duration widget")
         self.assertEqual(sand.duration_for(1000, 5, 24), 30, "clamped to Sand's 30s ceiling")
         self.assertEqual(sand.duration_for(0, 2), 4, "clamped to Sand's 4s floor")
+        self.assertEqual(sand.ratio_for(1920, 1080, "adaptive"), "adaptive", "explicit adaptive wins over pixels")
+        self.assertIn("adaptive", sand.RATIOS)
+        self.assertEqual(sand.duration_for(0, -1), -1, "-1 lets Sand pick the duration")
+        self.assertEqual(sand.duration_for(0, 45), 30, "clamped to 30s")
+
+    def test_adaptive_ratio_minus_one_duration_and_prompt_length_limit(self):
+        payload = sand.build_payload(
+            model="magi-2", prompt="x", mode=sand.MODES[0], ratio="adaptive",
+            seconds=sand.duration_for(0, -1),
+        )
+        self.assertEqual(payload["ratio"], "adaptive")
+        self.assertEqual(payload["duration"], -1)
+        self.assertIs(payload["generate_audio"], True)
+        self.assertNotIn("omni_reference_task_type", payload, "Sand Ark compat only supports auto; omit it")
+        with self.assertRaises(ArkError) as caught:
+            sand.build_payload(model="magi-2", prompt="x" * 15001, mode=sand.MODES[0], ratio="16:9", seconds=5)
+        self.assertIn("15,000", str(caught.exception))
+        # exactly at the limit is accepted
+        ok = sand.build_payload(model="magi-2", prompt="x" * 15000, mode=sand.MODES[0], ratio="16:9", seconds=5)
+        self.assertEqual(len(ok["content"][0]["text"]), 15000)
 
 
 class SandStatusTest(unittest.TestCase):

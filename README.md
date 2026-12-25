@@ -128,14 +128,14 @@ Start with `json`; if an image-to-image call returns 400 / 415 / "unsupported", 
 - `ArkImage`: the `size` preset, or `width` + `height` (both above zero; **Ark requires multiples of 16**).
 - `OpenAIImage`: a `size` string such as `1024x1024`, or `width` + `height` (no 16-multiple rule).
 - `ArkVideo`: `width`/`height` map onto Ark's `ratio` + resolution tier; `length` (frames) becomes 4–30 seconds via `fps`. Seedance-2.6 models have no 480p tier, so a mapped 480p is raised to 720p (2.6-flash supports 720p / 1080p only).
-- `SandVideo`: same pixel→`ratio` and frames→seconds mapping, but **resolution is pinned to `1080p`** (the only tier the service accepts) and `ratio` is **always sent** — Magi does not derive it from the first frame, unlike Seedance.
+- `SandVideo`: same pixel→`ratio` and frames→seconds mapping, plus `ratio=adaptive` and `duration=-1` (model picks). **Resolution is pinned to `1080p`** and `ratio` is **always sent** — Magi does not derive it from the first frame, unlike Seedance.
 
 ## Reference media: count is not fixed; video must be uploaded first
 
 ComfyUI has no dynamic input-socket count, so both video nodes reach an **unbounded** number of reference images like this:
 
 1. **Pass a batch.** Each of `ref_image1..3` accepts an `ImageBatch` chain (or anything emitting a batch IMAGE). The node expands the batch frame by frame — 5 frames in one socket means 5 reference images, and all sockets accumulate. The service allows 10 per task; more is refused before submission, so nothing is billed.
-2. **Reference video / audio** (`SandVideo`). A local **video** (`ref_video_path`) uses the same shared OpenList content-addressed upload as ArkVideo / HappyWanVideo: an existing copy is reused with a fresh signed URL, and only a missing file is uploaded; the signed HTTPS URL is passed as `reference_video` (mutually exclusive with `ref_video_url`, reference mode only). A local **audio** file (`ref_audio_path`) is still posted to `/v1/assets` and referenced as `asset://<id>`. Public HTTPS URLs or existing `asset://` ids work for both. Limits: MP4/MOV ≤200MB, 2–30s; WAV/MP3 ≤15MB, 2–30s.
+2. **Reference video / audio** (`SandVideo`). A local **video** (`ref_video_path`) uses the same shared OpenList content-addressed upload as ArkVideo / HappyWanVideo: an existing copy is reused with a fresh signed URL, and only a missing file is uploaded; the signed HTTPS URL is passed as `reference_video` (mutually exclusive with `ref_video_url`, reference mode only). A local **audio** file (`ref_audio_path`) is still posted to `/v1/assets` and referenced as `asset://<id>`. Public HTTPS URLs (signed query allowed, but must download without cookies/extra headers) or existing `asset://` ids work for both. Latest limits: ≤10 images; ≤5 videos, each 2–30s and ≤30s combined, MP4/MOV ≤200MB; ≤5 audio clips, ≤30s combined, WAV/MP3 ≤15MB; prompt ≤15,000 characters.
 3. **Mixing rules.** `参考素材 / reference` accepts images + video + audio together; `首帧` / `首尾帧` refuse any reference media — checked locally as well as by the service.
 
 ## Ark (Seedance) reference video: supported, but it needs a URL first
@@ -212,17 +212,19 @@ Worth knowing:
 
 ## What differs on Sand AI (Magi)
 
-Sand AI serves a **Volcengine-Ark-compatible** surface at `api.sandai.cn/compatible/ark/api/v3` (same `/contents/generations/tasks` paths and body), so `SandVideo` reuses the same client and poll loop. Everything that is *not* Ark is in the code, not in the docs:
+The newest docs at platform.sand.ai feature the **native `POST /v2/generations`** (`parts[]` / `aspectRatio` / `generateAudio` / `enhancePrompt`) and still fully document the **Ark-compatible** `POST /compatible/ark/api/v3/contents/generations/tasks` (`content[]` / `ratio` / `generate_audio` / `enhance_prompt`). `SandVideo` uses the Ark-compatible surface, so it reuses the Ark client and poll loop. Domain note: the docs use `https://api.sand.ai/compatible/ark/api/v3` (updated default); keys issued on the older `api.sandai.cn` must keep `sand.base_url = https://api.sandai.cn/compatible/ark/api/v3` (tested: the old key gets 401 invalid_api_key on the new domain). Everything that is *not* Ark is in the code, not in the docs:
 
 | | Ark Seedance | Sand AI Magi |
 | --- | --- | --- |
 | Resolution | 480p / 720p / 1080p | **1080p only** |
-| `ratio` | forbidden in first-frame modes (400) | **required on every task** |
+| `ratio` | forbidden in first-frame modes (400) | **required on every task** (fixed ratio or `adaptive`) |
+| `duration` | 4–30s | 4–30s or `-1` (model picks) |
 | Extras | `generate_audio` | same, plus `enhance_prompt` |
 | Terminal states | `failed` | also `expired` (handled as a failure) |
-| Reference media | images as data URLs | images as data URLs; local **video** goes through the shared OpenList content-addressed reuse → signed HTTPS URL (public URL / existing asset:// also works); local **audio** still uploads to `POST /v1/assets` and references `asset://<id>`. 10 reference images per task |
+| Reference media | images as data URLs | images (≤10) as data URLs; local **video** (≤5 clips, each 2–30s, ≤30s combined) goes through the shared OpenList content-addressed reuse → signed HTTPS URL (public URL / existing asset:// also works); local **audio** (≤5 clips, ≤30s combined) still uploads to `POST /v1/assets` and references `asset://<id>`. Prompt ≤15,000 characters |
+| Task types | includes independent `edit` | Ark-compatible `omni_reference_task_type` **only supports `auto`** (no dedicated edit type); use Seedance/HappyWan `video.edit` for source-preserving edits |
 
-The docs also describe an **offline batch** API (`/v2/batches`: JSONL upload, idle-capacity scheduling, per-row billing, 1h–168h completion window). That one does not belong in a node graph — it is not a synchronous result. Use HTTP/scripts for batches; `SandVideo` uses the online `POST /v2/generations` (i.e. the Ark-compatible task endpoint).
+The docs also describe an **offline batch** API (`/v2/batches`: JSONL upload, idle-capacity scheduling, per-row billing, 1h–168h completion window). That one does not belong in a node graph — it is not a synchronous result. Use HTTP/scripts for batches; `SandVideo` uses the online Ark-compatible `/compatible/ark/api/v3/contents/generations/tasks` (the native online `POST /v2/generations` is not used yet). The latest docs also state: result `video_url` is valid for one hour and creation is not idempotent — resubmitting after a timeout may create a second billable task.
 
 ## Uninstall
 
