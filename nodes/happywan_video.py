@@ -23,6 +23,7 @@ from typing import Any
 
 from ..ark.config import DASHSCOPE, dashscope_models
 from ..ark.errors import ArkError
+from ..ark.openlist import upload_reference_video
 from .common import (
     AUDIO_MAX_BYTES,
     COMMON_OPTIONS,
@@ -175,6 +176,16 @@ def build_payload(
         if video.startswith("data:"):
             raise ArkError("参考视频不支持内联 base64：请给公网 URL，或先上传成 oss:// 临时地址。")
         media.append({"type": "reference_video", "url": video})
+        if mode.startswith("视频编辑"):
+            # 官方「参考编辑」：reference_task_type=edit 可与 reference_image 同用
+            # （例如按参考图替换视频中的人物/舞者）。延长模式不接受参考图。
+            for image in images:
+                media.append(image_part(image, "reference_image"))
+            audio_url = (ref_audio_url or "").strip()
+            if not audio_url and (ref_audio_path or "").strip():
+                audio_url = audio_file_to_data_url(ref_audio_path.strip(), limit=AUDIO_MAX_BYTES)
+            if audio_url:
+                media.append({"type": "reference_audio", "url": audio_url})
 
     if not text and not media:
         raise ArkError("这一单是空的：要么写提示词，要么接素材。")
@@ -260,7 +271,8 @@ class HappyWanVideo:
                 "ref_image2": ("IMAGE",),
                 "ref_image3": ("IMAGE",),
                 "ref_video_url": ("STRING", {"default": "",
-                                             "tooltip": "参考/待编辑视频：公网 URL 或 oss:// 临时地址（不支持 base64）。"}),
+                                             "tooltip": "参考/待编辑视频：公网 URL 或 oss:// 临时地址（不支持 base64）。\\n本地文件请用 ref_video_path，经 OpenList 上传百度网盘后自动换成签名直链。"}),
+                "ref_video_path": ("STRING", {"default": "", "tooltip": "本地参考/待编辑视频（MP4/MOV，≤200MB）：绝对路径或 ComfyUI input 目录下的文件名。填了会经 OpenList 上传到百度网盘并换成签名直链；与 ref_video_url 二选一，仅「参考素材 / 视频编辑 / 视频延长」模式生效。需先在 ArkFlex 设置 → OpenList 配置地址与 Token。"}),
                 "ref_audio_url": ("STRING", {"default": "", "tooltip": "参考音频公网 URL（也可填本地路径用 ref_audio_path）。"}),
                 "ref_audio_path": ("STRING", {"default": "", "tooltip": "本地 WAV/MP3（≤15MB），节点会内联成 data URL。"}),
             },
@@ -295,6 +307,7 @@ class HappyWanVideo:
         ref_image2: Any = None,
         ref_image3: Any = None,
         ref_video_url: str = "",
+        ref_video_path: str = "",
         ref_audio_url: str = "",
         ref_audio_path: str = "",
     ):
@@ -305,6 +318,15 @@ class HappyWanVideo:
             base_url_override=base_url_override,
             api_key_override=api_key_override,
         )
+        local_video = (ref_video_path or "").strip()
+        hosted_video = (ref_video_url or "").strip()
+        if local_video and hosted_video:
+            raise ArkError("参考视频二选一：ref_video_url（已托管 URL）或 ref_video_path（本地文件走 OpenList 上传），不要同时填。")
+        uploaded_video = None
+        if local_video:
+            if not mode.startswith(("参考素材", "视频编辑", "视频延长")):
+                raise ArkError("ref_video_path 只在「参考素材 / 视频编辑 / 视频延长」模式下生效；其它模式请留空。")
+            uploaded_video, hosted_video = upload_reference_video(local_video)
         seconds = seconds_for(length, duration, fps)
         ratio_value = ratio or "adaptive"
         if int(width or 0) > 0 and int(height or 0) > 0:
@@ -324,7 +346,7 @@ class HappyWanVideo:
             first_frame=first_frame,
             last_frame=last_frame,
             refs=[ref_image1, ref_image2, ref_image3],
-            ref_video_url=ref_video_url,
+            ref_video_url=hosted_video,
             ref_audio_url=ref_audio_url,
             ref_audio_path=ref_audio_path,
         )
@@ -359,6 +381,8 @@ class HappyWanVideo:
                 "fps": usage.get("fps"),
                 "usage": usage,
                 "last_frame_url": output.get("last_frame_url"),
+                "reference_video_source": "openlist" if uploaded_video else ("url" if hosted_video else None),
+                "reference_video_openlist_path": uploaded_video,
                 "requested_frame": [int(width), int(height)],
             },
             ensure_ascii=False,

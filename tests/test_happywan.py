@@ -120,6 +120,24 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual(params["ratio"], "adaptive")
         self.assertEqual(params["duration"], -1, "编辑任务必须 -1")
 
+    def test_edit_carries_reference_images_and_audio_alongside_the_video(self):
+        body = hw.build_payload(
+            mode=hw.MODES[5], model="happywan", prompt="按参考图替换人物", duration=-1,
+            refs=[TensorStub()], ref_video_url="https://example.invalid/in.mp4",
+            ref_audio_url="https://example.invalid/a.mp3",
+        )
+        types = [part.get("type") for part in body["input"]["media"]]
+        self.assertEqual(types, ["reference_video", "reference_image", "reference_audio"])
+        self.assertEqual(body["parameters"]["reference_task_type"], "edit")
+        self.assertEqual(body["parameters"]["duration"], -1)
+
+    def test_extend_does_not_take_reference_images(self):
+        body = hw.build_payload(
+            mode=hw.MODES[6], model="happywan", prompt="继续", duration=8,
+            refs=[TensorStub()], ref_video_url="https://example.invalid/in.mp4",
+        )
+        self.assertEqual([part["type"] for part in body["input"]["media"]], ["reference_video"])
+
     def test_extend_keeps_duration_but_forces_adaptive(self):
         body = hw.build_payload(
             mode=hw.MODES[6], model="happywan", prompt="继续", duration=8,
@@ -153,6 +171,74 @@ class PayloadTest(unittest.TestCase):
                 mode=hw.MODES[4], model="happywan", prompt="x", duration=5, refs=[Batch()]
             )
         self.assertIn("50", str(caught.exception))
+
+
+class OpenListLocalVideoTest(unittest.TestCase):
+    def test_ref_video_path_uploads_through_openlist_for_edit(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest import mock
+
+        calls = {}
+
+        class FakeClient:
+            def submit_dashscope_task(self, payload):
+                calls["payload"] = payload
+                return "task-12345678"
+
+            def wait_dashscope_task(self, task_id, *, poll_seconds=15.0, timeout=1800.0):
+                calls["task_id"] = task_id
+                return {"output": {"video_url": "https://example.invalid/out.mp4"}}
+
+            def download(self, url, dest_dir, *, filename=None, timeout=600.0):
+                path = Path(dest_dir) / (filename or "out.mp4")
+                path.write_bytes(b"mp4")
+                return path
+
+        saved = hw.tensor_to_data_url
+        hw.tensor_to_data_url = _fake_data_url
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                with mock.patch.object(hw, "client_for", return_value=(FakeClient(), SimpleNamespace(name="dashscope", base_url="https://example.invalid"))), \
+                     mock.patch.object(hw, "upload_reference_video", return_value=("/baidu/ArkFlex/x.mp4", "https://pan.example.invalid/p/x.mp4?sign=abc")) as upload, \
+                     mock.patch.object(hw, "output_dir", return_value=Path(td)):
+                    hw.HappyWanVideo().generate(
+                        profile="dashscope", prompt="按参考图替换人物", model="happywan", mode="视频编辑 / edit",
+                        resolution="1080P", ratio="adaptive", duration=-1, width=0, height=0, length=0, fps=24,
+                        audio=True, return_last_frame=False, output_format="mp4", watermark=False,
+                        base_url_override="", api_key_override="", poll_seconds=2, timeout=30, extra_json="",
+                        ref_video_path="ref.mp4", ref_image1=TensorStub(),
+                    )
+            upload.assert_called_once_with("ref.mp4")
+            media = calls["payload"]["input"]["media"]
+            self.assertEqual([m["type"] for m in media], ["reference_video", "reference_image"])
+            self.assertEqual(media[0]["url"], "https://pan.example.invalid/p/x.mp4?sign=abc")
+            self.assertEqual(calls["payload"]["parameters"]["reference_task_type"], "edit")
+            self.assertEqual(calls["payload"]["parameters"]["duration"], -1)
+        finally:
+            hw.tensor_to_data_url = saved
+
+    def test_ref_video_path_and_ref_video_url_are_mutually_exclusive_before_upload(self):
+        from unittest import mock
+
+        saved = hw.tensor_to_data_url
+        hw.tensor_to_data_url = _fake_data_url
+        try:
+            with mock.patch.object(hw, "client_for", return_value=(None, None)), \
+                 mock.patch.object(hw, "upload_reference_video") as upload:
+                with self.assertRaises(ArkError) as caught:
+                    hw.HappyWanVideo().generate(
+                        profile="dashscope", prompt="x", model="happywan", mode="视频编辑 / edit",
+                        resolution="1080P", ratio="adaptive", duration=-1, width=0, height=0, length=0, fps=24,
+                        audio=True, return_last_frame=False, output_format="mp4", watermark=False,
+                        base_url_override="", api_key_override="", poll_seconds=2, timeout=30, extra_json="",
+                        ref_video_url="https://example.invalid/in.mp4", ref_video_path="ref.mp4",
+                    )
+            self.assertIn("二选一", str(caught.exception))
+            upload.assert_not_called()
+        finally:
+            hw.tensor_to_data_url = saved
 
 
 class DurationAndRatioTest(unittest.TestCase):
