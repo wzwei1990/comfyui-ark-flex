@@ -14,7 +14,7 @@ ArkFlex
 | `ArkImage` | 火山方舟 **Seedream** 图片（文生图 / 图生图） | 设置 → **方舟 Ark** |
 | `OpenAIImage` | **任何 OpenAI 兼容图片接口**（apiyi 等中转、官方 `/v1`） | 设置 → **OpenAI 兼容** |
 | `ArkVideo` | 火山方舟 **Seedance** 视频（文生 / 首帧 / 首尾帧 / 参考素材；本地参考视频可经 OpenList 上传网盘） | 设置 → **方舟 Ark** + **OpenList（网盘中转）** |
-| `SandVideo` | **Sand AI Magi** 视频（同四种模式） | 设置 → **Sand AI** |
+| `SandVideo` | **Sand AI Magi** 视频（同四种模式；本地参考视频经 OpenList 内容寻址复用→签名直链，参考音频走 Sand asset 上传） | 设置 → **Sand AI** + **OpenList（网盘中转）** |
 | `SandBatchSubmit` / `SandBatchFetch` / `SandBatchStatus` | **Sand AI 离线批量**（0.3 元/秒，三段式） | 设置 → **Sand AI** |
 | `HappyWanVideo` | **阿里云百炼 HappyWan** 视频（文生 / 首尾帧 / 参考素材 / 编辑 / 延长） | 设置 → **阿里云百炼** |
 
@@ -138,7 +138,7 @@ git clone https://github.com/wzwei1990/comfyui-ark-flex.git ComfyUI-ArkFlex
 ComfyUI 没有"动态数量的输入口"，所以两个视频节点都按下面的方式给到**不限个数**的参考图：
 
 1. **接批次**。`ref_image1..3` 每个口都可以接 `ImageBatch` 链（或任何输出批次 IMAGE 的节点）。节点会把批次按帧展开——批次里 5 帧就是 5 张参考图，3 个口 × N 帧全部累计。单任务上限 10 张（服务端限制），超了会在提交前报错，不会白扣费。
-2. **参考视频 / 参考音频**（仅 `SandVideo`）。视频没有 base64 形式，所以本地文件（`ref_video_path` / `ref_audio_path`）会先 `POST /v1/assets` 上传拿到 id，再以 `asset://<id>` 引用；也可以直接填公网 HTTPS 直链或已有的 `asset://`。素材上限：视频 MP4/MOV ≤200MB、2–30 秒；音频 WAV/MP3 ≤15MB、2–30 秒。
+2. **参考视频 / 参考音频**（`SandVideo`）。本地参考视频（`ref_video_path`）复用与 ArkVideo / HappyWanVideo 相同的 OpenList 内容寻址上传：已存在就复用并重新取签名直链，不存在才上传；签名 HTTPS URL 直接作为 `reference_video`（与 `ref_video_url` 二选一，仅参考素材模式）。本地参考音频（`ref_audio_path`）仍 `POST /v1/assets` 上传拿 id，再以 `asset://<id>` 引用；也都可以直接填公网 HTTPS 直链或已有的 `asset://`。素材上限：视频 MP4/MOV ≤200MB、2–30 秒；音频 WAV/MP3 ≤15MB、2–30 秒。
 3. **混用规则**：`参考素材` 模式可以混（图 + 视频 + 音频）；`首帧` / `首尾帧` 模式**不能**混入参考素材，混了会在本地就报错（服务端也会拒）。
 
 ## 方舟（Seedance）的参考视频也一样：能传，但要先有 URL
@@ -164,10 +164,10 @@ ComfyUI 没有"动态数量的输入口"，所以两个视频节点都按下面�
 
 ### 本地参考视频经 OpenList 上传（可选）
 
-`ArkVideo` 在「参考素材 / reference」模式下新增了 `ref_video_path`（绝对路径，或 ComfyUI `input` 目录下的文件名），与 `ref_video_url` 二选一。提交任务前节点会：
+`ArkVideo` 在「参考素材 / reference」与「视频编辑 / edit」模式下支持 `ref_video_path`（绝对路径，或 ComfyUI `input` 目录下的文件名），与 `ref_video_url` 二选一。提交任务前节点会：
 
 1. 检查本地文件（方舟要求 mp4/mov、2–30 秒、≤200MB；节点本地会检查后缀和大小）；
-2. `PUT /api/fs/put` 上传到你的 OpenList，目标目录用唯一文件名 `arkflex-xxxxxxxx-<原名>.mp4`，不会覆盖网盘里的同名文件；
+2. 目标文件按内容寻址命名 `arkflex-<SHA-256 前24位>.mp4`：每次先向 OpenList 要这个路径的最新签名直链，**文件已存在就直接复用、不再上传**；只有不存在（或已被手动删除）时才 `PUT /api/fs/put` 上传（`Overwrite: false`，不覆盖同名文件）。插件不会自动删除网盘文件，清理留给你在网盘/OpenList 手动处理；
 3. `POST /api/fs/get` 取回**带签名的代理直链**，填进 `content[].video_url.url` 交给 Seedance。
 
 在 **设置 → OpenList（网盘中转）** 配置一次：OpenList 公网地址（例如 `https://pan.example.com:8105`，必须 HTTPS 且火山方舟能访问）、管理员令牌（在部署 OpenList 的机器执行 `docker exec openlist ./openlist admin token`）、上传目录（默认 `/baidu`，即 OpenList 挂载点。若存储根目录已经指到网盘 `/ArkFlex`，文件直接在 `/baidu` 下；写成 `/baidu/ArkFlex` 会在网盘里多套一层 `ArkFlex` 空文件夹）。OpenList 里该存储必须开启**网页代理**，由它带百度 UA 回源；OpenList 后台「站点 URL」要填带端口的公网地址，否则生成的直链会是 localhost。上传后的文件会留在网盘目录里，不用了自己在网盘/OpenList 里删除。
@@ -223,7 +223,7 @@ Sand AI 在 `api.sandai.cn` 上提供**方舟兼容**接口（`/compatible/ark/a
 | `ratio` | 首帧 / 首尾帧模式**不能传**（会 400） | **必须传**，首尾帧模式也一样 |
 | 参数名 | `generate_audio` | 同 Ark，额外有 `enhance_prompt` |
 | 终态 | `failed` | 多一个 `expired`（客户端已按失败处理） |
-| 参考素材 | 参考图 data URL | 参考图 data URL；**视频/音频没有内联形式**，节点会先用 `POST /v1/assets` 上传成 `asset://<id>`（也可填公网直链）。单任务参考图上限 10 张 |
+| 参考素材 | 参考图 data URL | 参考图 data URL；本地**视频**经共享 OpenList 内容寻址复用 → 签名 HTTPS 直链（也可填公网直链/已有 asset://）；本地**音频**仍 `POST /v1/assets` 上传成 `asset://<id>`。单任务参考图上限 10 张 |
 
 官方文档里的**离线批量**（`/v2/batches`，上传 JSONL、闲时算力、按行扣费、完成窗口 1h–168h）不适合放进节点图：它不是同步出片接口。批量请直接用 HTTP/脚本，`SandVideo` 只走在线接口 `POST /v2/generations`（= 方舟兼容的 `/contents/generations/tasks`）。
 

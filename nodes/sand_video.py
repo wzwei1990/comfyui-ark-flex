@@ -11,8 +11,11 @@ video node. What differs is written down here instead of guessed:
 * `enhance_prompt` exists, and leaving it out means "use the model's default";
 * images may be sent inline as `data:<mime>;base64,...`, so a local IMAGE tensor
   needs no upload step;
-* reference *video* and *audio* have no inline form, so a local file is first
-  posted to `/v1/assets` and referenced as `asset://<id>`;
+* reference *video* and *audio* have no inline form. A local **video** reuses
+  the shared OpenList content-addressed upload (same helper as ArkVideo /
+  HappyWanVideo): existing file -> fresh signed URL, missing -> upload once;
+  the signed HTTPS URL is passed as `reference_video`. Local **audio** is still
+  posted to Sand `/v1/assets` and referenced as `asset://<id>`;
 * a reference socket may carry a batch, and every frame becomes its own
   reference image (ComfyUI has no dynamic socket count; chaining `ImageBatch`
   is how the count becomes arbitrary, up to the service's 10).
@@ -24,6 +27,7 @@ from typing import Any
 
 from ..ark.config import SAND, sand_models
 from ..ark.errors import ArkError
+from ..ark.openlist import upload_reference_video
 from .common import (
     COMMON_OPTIONS,
     PROFILE_INPUTS,
@@ -205,7 +209,7 @@ class SandVideo:
     """One async Magi task, downloaded and returned as a VIDEO."""
 
     CATEGORY = "ArkFlex/视频"
-    DESCRIPTION = "Sand AI Magi：四种模式；1080p 固定、ratio 必传；参考视频/音频先上传成 asset://"
+    DESCRIPTION = "Sand AI Magi：四种模式；1080p 固定、ratio 必传；本地参考视频经 OpenList 内容寻址复用→签名直链；参考音频上传成 asset://"
     FUNCTION = "generate"
     RETURN_NAMES = ("video", "path") if HAS_VIDEO_TYPE else ("path",)
     RETURN_TYPES = ("VIDEO", "STRING") if HAS_VIDEO_TYPE else ("STRING",)
@@ -249,8 +253,8 @@ class SandVideo:
                 "ref_image1": ("IMAGE", {"tooltip": "可接批次（ImageBatch）：批次里的每一帧都会成为一张参考图，服务端单任务上限 10 张。"}),
                 "ref_image2": ("IMAGE",),
                 "ref_image3": ("IMAGE",),
-                "ref_video_path": ("STRING", {"default": "", "tooltip": "本地参考视频的绝对路径（MP4/MOV，2–30 秒）。视频不能内联，节点会先上传成 asset:// 再引用。"}),
-                "ref_video_url": ("STRING", {"default": "", "tooltip": "或填公网 HTTPS 直链 / 已上传的 asset://<id>；填了就不上传本地文件。"}),
+                "ref_video_path": ("STRING", {"default": "", "tooltip": "本地参考视频（MP4/MOV，2–30 秒，≤200MB）：绝对路径或 ComfyUI input 目录下的文件名。相同内容复用已上传文件（内容寻址）；节点经 OpenList 上传百度网盘后拿签名直链作为 reference_video。与 ref_video_url 二选一，仅「参考素材 / reference」模式生效；需先在设置 → OpenList 配置地址与 Token。"}),
+                "ref_video_url": ("STRING", {"default": "", "tooltip": "或填公网 HTTPS 直链 / 已上传的 asset://<id>；填了就不上传本地文件；与 ref_video_path 二选一。"}),
                 "ref_audio_path": ("STRING", {"default": "", "tooltip": "本地参考音频路径（WAV/MP3，2–30 秒，≤15MB），同样先上传再引用。"}),
                 "ref_audio_url": ("STRING", {"default": "", "tooltip": "或填公网 HTTPS 直链 / asset://<id>。"}),
             },
@@ -296,10 +300,17 @@ class SandVideo:
             base_url_override=base_url_override,
             api_key_override=api_key_override,
         )
-        # 视频/音频不能像图片那样内联：本地文件先上传成 asset://<id>（图片上传走 data URL，无需这一步）。
+        # 参考视频：本地文件复用 OpenList 内容寻址上传 → 签名直链（与 ArkVideo / HappyWanVideo 同一套）；
+        # 也接受已托管 HTTPS / asset://。参考音频仍走 Sand 自己的 /v1/assets → asset://。
         video_ref = (ref_video_url or "").strip()
-        if not video_ref and (ref_video_path or "").strip():
-            video_ref = f"asset://{client.upload_asset(ref_video_path.strip())}"
+        local_video = (ref_video_path or "").strip()
+        if local_video and video_ref:
+            raise ArkError("参考视频二选一：ref_video_url（已托管 URL / asset://）或 ref_video_path（本地文件经 OpenList 上传），不要同时填。")
+        if local_video:
+            if not mode.startswith("参考"):
+                raise ArkError("ref_video_path 只在「参考素材 / reference」模式下生效；其它模式请留空。")
+            _, hosted_video = upload_reference_video(local_video)
+            video_ref = hosted_video
         audio_ref = (ref_audio_url or "").strip()
         if not audio_ref and (ref_audio_path or "").strip():
             audio_ref = f"asset://{client.upload_asset(ref_audio_path.strip())}"

@@ -23,6 +23,7 @@ class FakeOpenList:
 
     def __init__(self):
         self.requests = []
+        self.files = set()
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -41,6 +42,7 @@ class FakeOpenList:
                 length = int(self.headers.get("Content-Length", "0"))
                 body = self.rfile.read(length)
                 outer.requests.append(("PUT", self.path, dict(self.headers), body))
+                outer.files.add(unquote(self.headers.get("File-Path", "")))
                 self._reply({"code": 200, "message": "success", "data": None})
 
             def do_POST(self):
@@ -49,8 +51,11 @@ class FakeOpenList:
                 outer.requests.append(("POST", self.path, dict(self.headers), body))
                 if self.path == "/api/fs/get":
                     requested = json.loads(body.decode("utf-8")).get("path", "")
+                    if requested not in outer.files:
+                        self._reply({"code": 500, "message": "object not found", "data": None})
+                        return
                     # Relative on purpose: the client must join it with base_url.
-                    self._reply({"code": 200, "message": "success", "data": {"raw_url": "/p" + requested + "?sign=abc"}})
+                    self._reply({"code": 200, "message": "success", "data": {"raw_url": "/p" + requested + "?sign=abc", "size": len(next(r[3] for r in reversed(outer.requests) if r[0] == "PUT" and unquote(r[2].get("File-Path", "")) == requested))}})
                 else:
                     self._reply({"code": 404, "message": "not found", "data": None})
 
@@ -130,7 +135,8 @@ class OpenListClientTest(unittest.TestCase):
 
     def test_upload_puts_the_file_then_returns_a_joined_signed_url(self):
         remote, url = upload_reference_video(str(self.video), config=self.config())
-        self.assertRegex(remote, r"^/baidu/ArkFlex/arkflex-[0-9a-f]{8}-ref\.mp4$")
+        digest = __import__("hashlib").sha256(self.video.read_bytes()).hexdigest()
+        self.assertEqual(remote, f"/baidu/ArkFlex/arkflex-{digest[:24]}.mp4")
         self.assertEqual(url, self.fake.url + "/p" + remote + "?sign=abc")
 
         put = [r for r in self.fake.requests if r[0] == "PUT"]
@@ -145,9 +151,30 @@ class OpenListClientTest(unittest.TestCase):
         self.assertEqual(body, self.video.read_bytes())
 
         get = [r for r in self.fake.requests if r[0] == "POST"]
-        self.assertEqual(len(get), 1)
-        self.assertEqual(get[0][1], "/api/fs/get")
-        self.assertEqual(json.loads(get[0][3].decode("utf-8"))["path"], remote)
+        self.assertEqual(len(get), 2, "一次探测是否已存在 + 上传后取签名直链")
+        self.assertTrue(all(g[1] == "/api/fs/get" for g in get))
+        self.assertEqual([json.loads(g[3].decode("utf-8"))["path"] for g in get], [remote, remote])
+        self.assertEqual([r[0] for r in self.fake.requests], ["POST", "PUT", "POST"])
+
+    def test_same_video_second_call_reuses_existing_file_without_put(self):
+        remote1, url1 = upload_reference_video(str(self.video), config=self.config())
+        remote2, url2 = upload_reference_video(str(self.video), config=self.config())
+        self.assertEqual(remote1, remote2)
+        self.assertEqual(url1, url2)
+        puts = [r for r in self.fake.requests if r[0] == "PUT"]
+        self.assertEqual(len(puts), 1, "相同内容第二次不应再 PUT 上传")
+        gets = [r for r in self.fake.requests if r[0] == "POST"]
+        self.assertEqual(len(gets), 3, "第二次只需重新取签名直链")
+        self.assertFalse(any("remove" in r[1] or "delete" in r[1] for r in self.fake.requests))
+
+    def test_different_content_gets_a_different_content_addressed_file(self):
+        remote1, _ = upload_reference_video(str(self.video), config=self.config())
+        other = self.work / "other.mp4"
+        other.write_bytes(self.video.read_bytes() + b"different")
+        remote2, _ = upload_reference_video(str(other), config=self.config())
+        self.assertNotEqual(remote1, remote2)
+        puts = [r for r in self.fake.requests if r[0] == "PUT"]
+        self.assertEqual(len(puts), 2)
 
     def test_missing_config_gives_an_actionable_error(self):
         with self.assertRaises(ArkError) as caught:
@@ -279,6 +306,33 @@ class ArkVideoOpenListTest(unittest.TestCase):
                 **self.args(mode=self.video_module.MODES[0], ref_video_path="/tmp/local-ref.mp4")
             )
         self.assertIn("参考素材", str(caught.exception))
+        self.assertEqual(self.calls, [])
+
+    def test_seedance_edit_mode_sends_edit_task_with_video_and_reference_image(self):
+        saved_url = self.video_module.tensor_to_data_url
+        self.video_module.tensor_to_data_url = lambda _img: "data:image/jpeg;base64,STUB"
+        try:
+            self.video_module.ArkVideo().generate(
+                **self.args(mode=self.video_module.MODES[4], prompt="把@video1的人物替换为@image1", ref_video_path="/tmp/local-ref.mp4", ref_image1=object(), length=312)
+            )
+        finally:
+            self.video_module.tensor_to_data_url = saved_url
+        self.assertEqual(self.calls, ["/tmp/local-ref.mp4"])
+        payload = self.fake.submitted
+        self.assertEqual(payload["omni_reference_task_type"], "edit")
+        self.assertEqual(payload["ratio"], "adaptive")
+        self.assertEqual(payload["duration"], -1)
+        self.assertIs(payload["watermark"], False)
+        non_text = [p for p in payload["content"] if p["type"] != "text"]
+        roles = [p["role"] for p in non_text]
+        self.assertIn("reference_video", roles)
+        self.assertIn("reference_image", roles)
+        self.assertEqual(payload["content"][0]["text"], "把@video1的人物替换为@image1")
+
+    def test_seedance_edit_mode_requires_a_video_before_any_upload(self):
+        with self.assertRaises(ArkError) as caught:
+            self.video_module.ArkVideo().generate(**self.args(mode=self.video_module.MODES[4]))
+        self.assertIn("视频编辑模式需要", str(caught.exception))
         self.assertEqual(self.calls, [])
 
     def test_explicit_ref_video_url_still_works_without_openlist(self):

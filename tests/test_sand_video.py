@@ -337,90 +337,91 @@ class FakeClient:
 
 
 class SandUploadTest(unittest.TestCase):
-    def test_local_video_and_audio_are_uploaded_then_referenced(self):
+    def _setup(self):
         import tempfile
         from pathlib import Path
 
         fake = FakeClient()
-        saved = sand.client_for, sand.tensor_to_data_url, sand.output_dir
+        uploads = []
+        saved = (sand.client_for, sand.tensor_to_data_url, sand.output_dir, sand.upload_reference_video)
         sand.tensor_to_data_url = _fake_data_url
         sand.output_dir = lambda kind: Path(tempfile.mkdtemp(prefix="sandout-"))
         sand.client_for = lambda *a, **k: (fake, type("E", (), {"name": "sand", "base_url": ""})())
+
+        def fake_openlist(local_path):
+            uploads.append(local_path)
+            return "/baidu/arkflex-abc123.mp4", "https://pan.example.invalid/p/baidu/arkflex-abc123.mp4?sign=abc"
+
+        sand.upload_reference_video = fake_openlist
+        return fake, uploads, saved
+
+    def _restore(self, saved):
+        sand.client_for, sand.tensor_to_data_url, sand.output_dir, sand.upload_reference_video = saved
+
+    def _args(self, **overrides):
+        values = dict(
+            profile="sand", prompt="参考这个动作", model="magi-2", mode=sand.MODES[3], ratio="16:9",
+            duration=5, width=0, height=0, length=0, fps=24, generate_audio=True,
+            enhance_prompt=sand.TRISTATE[0], output_format="mp4", base_url_override="",
+            api_key_override="", seed=-1, watermark=False, timeout=10, poll_seconds=1, extra_json="",
+            ref_image1=TensorStub(),
+        )
+        values.update(overrides)
+        return values
+
+    def test_local_video_uses_openlist_signed_url_and_audio_uses_sand_asset_upload(self):
+        import tempfile
+        from pathlib import Path
+
+        fake, uploads, saved = self._setup()
         try:
             video = Path(tempfile.mkdtemp(prefix="sandvid-")) / "ref.mp4"
             video.write_bytes(b"fake")
             audio = video.with_name("ref.mp3")
             audio.write_bytes(b"fake")
-            sand.SandVideo().generate(
-                profile="sand",
-                prompt="参考这个动作",
-                model="magi-2",
-                mode=sand.MODES[3],
-                ratio="16:9",
-                duration=5,
-                width=0,
-                height=0,
-                length=0,
-                fps=24,
-                generate_audio=True,
-                enhance_prompt=sand.TRISTATE[0],
-                output_format="mp4",
-                base_url_override="",
-                api_key_override="",
-                seed=-1,
-                watermark=False,
-                timeout=10,
-                poll_seconds=1,
-                extra_json="",
-                ref_image1=TensorStub(),
-                ref_video_path=str(video),
-                ref_audio_path=str(audio),
-            )
+            sand.SandVideo().generate(**self._args(ref_video_path=str(video), ref_audio_path=str(audio)))
         finally:
-            sand.client_for, sand.tensor_to_data_url, sand.output_dir = saved
-
-        self.assertEqual(fake.uploaded, [str(video), str(audio)])
+            self._restore(saved)
+        self.assertEqual(uploads, [str(video)], "本地参考视频走共享 OpenList 内容寻址上传")
+        self.assertEqual(fake.uploaded, [str(audio)], "参考音频仍走 Sand /v1/assets")
         parts = {part["type"]: part for part in fake.submitted["content"] if part["type"] != "text"}
-        self.assertEqual(parts["video_url"]["video_url"]["url"], "asset://777")
+        self.assertEqual(parts["video_url"]["video_url"]["url"], "https://pan.example.invalid/p/baidu/arkflex-abc123.mp4?sign=abc")
         self.assertEqual(parts["audio_url"]["audio_url"]["url"], "asset://777")
 
-    def test_local_file_wins_only_when_no_url_is_given(self):
-        fake = FakeClient()
-        saved = sand.client_for, sand.tensor_to_data_url, sand.output_dir
-        sand.tensor_to_data_url = _fake_data_url
-        sand.output_dir = lambda kind: Path(tempfile.mkdtemp(prefix="sandout-"))
-        sand.client_for = lambda *a, **k: (fake, type("E", (), {"name": "sand", "base_url": ""})())
+    def test_explicit_video_url_skips_openlist_and_asset_upload(self):
+        fake, uploads, saved = self._setup()
         try:
-            sand.SandVideo().generate(
-                profile="sand",
-                prompt="x",
-                model="magi-2",
-                mode=sand.MODES[3],
-                ratio="16:9",
-                duration=5,
-                width=0,
-                height=0,
-                length=0,
-                fps=24,
-                generate_audio=True,
-                enhance_prompt=sand.TRISTATE[0],
-                output_format="mp4",
-                base_url_override="",
-                api_key_override="",
-                seed=-1,
-                watermark=False,
-                timeout=10,
-                poll_seconds=1,
-                extra_json="",
-                ref_image1=TensorStub(),
-                ref_video_path="/should/not/be/uploaded.mp4",
-                ref_video_url="asset://999",
-            )
+            sand.SandVideo().generate(**self._args(ref_video_url="asset://999"))
         finally:
-            sand.client_for, sand.tensor_to_data_url, sand.output_dir = saved
+            self._restore(saved)
+        self.assertEqual(uploads, [], "显式 URL/asset 不再上传")
         self.assertEqual(fake.uploaded, [], "an explicit URL means no upload")
         parts = {part["type"]: part for part in fake.submitted["content"] if part["type"] != "text"}
         self.assertEqual(parts["video_url"]["video_url"]["url"], "asset://999")
+
+    def test_local_video_path_and_url_are_mutually_exclusive_before_upload(self):
+        fake, uploads, saved = self._setup()
+        try:
+            with self.assertRaises(ArkError) as caught:
+                sand.SandVideo().generate(**self._args(ref_video_path="/should/not/be/uploaded.mp4", ref_video_url="asset://999"))
+        finally:
+            self._restore(saved)
+        self.assertIn("二选一", str(caught.exception))
+        self.assertEqual(uploads, [])
+        self.assertEqual(fake.uploaded, [])
+        self.assertIsNone(fake.submitted)
+
+    def test_ref_video_path_only_applies_to_reference_mode_before_upload(self):
+        fake, uploads, saved = self._setup()
+        try:
+            with self.assertRaises(ArkError) as caught:
+                sand.SandVideo().generate(**self._args(mode=sand.MODES[0], ref_video_path="/should/not/be/uploaded.mp4"))
+        finally:
+            self._restore(saved)
+        self.assertIn("参考素材", str(caught.exception))
+        self.assertEqual(uploads, [])
+        self.assertEqual(fake.uploaded, [])
+        self.assertIsNone(fake.submitted)
 
 
 class MultipartFieldTest(unittest.TestCase):

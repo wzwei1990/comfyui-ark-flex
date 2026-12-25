@@ -241,6 +241,16 @@ class OpenListLocalVideoTest(unittest.TestCase):
             hw.tensor_to_data_url = saved
 
 
+class TimeoutFloorTest(unittest.TestCase):
+    def test_timeout_floor_uses_the_observed_30s_edit_duration(self):
+        # 实测：30s/1080P 编辑 16:45:46 提交 → 17:37:09 完成，共 3083 秒。
+        self.assertEqual(hw.effective_timeout(30, 2400), 5100.0)
+        self.assertEqual(hw.effective_timeout(13, 900), 2550.0)
+        self.assertEqual(hw.effective_timeout(45, 900), 7350.0)
+        self.assertEqual(hw.effective_timeout(5, 3600), 3600.0)
+        self.assertEqual(hw.effective_timeout(-1, 0), 900.0)
+
+
 class DurationAndRatioTest(unittest.TestCase):
     def test_seconds_come_from_frames_first_and_are_clamped(self):
         self.assertEqual(hw.seconds_for(120, 5, 24), 5)

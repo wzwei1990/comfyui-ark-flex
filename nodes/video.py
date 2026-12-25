@@ -42,7 +42,7 @@ VIDEO_MODELS = [
     "doubao-seedance-1-0-pro-250528",
 ]
 
-MODES = ["文生视频 / text", "首帧 / first_frame", "首尾帧 / first_and_last", "参考素材 / reference"]
+MODES = ["文生视频 / text", "首帧 / first_frame", "首尾帧 / first_and_last", "参考素材 / reference", "视频编辑 / edit"]
 RESOLUTIONS = ["480p", "720p", "1080p"]
 RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"]
 
@@ -157,7 +157,9 @@ def build_content(
                 raise ArkError("首尾帧模式需要同时接 first_frame 与 last_frame。")
             content.append(image_part(first_frame, "first_frame"))
             content.append(image_part(last_frame, "last_frame"))
-    elif mode.startswith("参考"):
+    elif mode.startswith("参考") or mode.startswith("视频编辑"):
+        if mode.startswith("视频编辑") and not ref_video:
+            raise ArkError("视频编辑模式需要一段待编辑视频（ref_video_path 或 ref_video_url）。")
         # A reference socket may carry a batch: expand it so every frame becomes
         # its own reference image (ComfyUI has no dynamic socket count).
         if not has_reference:
@@ -177,7 +179,7 @@ class ArkVideo:
     """One async Seedance task, downloaded and returned as a VIDEO."""
 
     CATEGORY = "ArkFlex/视频"
-    DESCRIPTION = "方舟 Seedance：文生 / 首帧 / 首尾帧 / 参考素材（参考图可接批次，音频可内联）"
+    DESCRIPTION = "方舟 Seedance：文生 / 首帧 / 首尾帧 / 参考素材 / 视频编辑（参考图可接批次，参考视频可走 OpenList）"
     FUNCTION = "generate"
     RETURN_NAMES = ("video", "path") if HAS_VIDEO_TYPE else ("path",)
     RETURN_TYPES = ("VIDEO", "STRING") if HAS_VIDEO_TYPE else ("STRING",)
@@ -196,7 +198,7 @@ class ArkVideo:
                 "mode": (MODES, {"default": MODES[0]}),
                 "resolution": (RESOLUTIONS, {"default": "720p", "tooltip": "Seedance-2.6 系列没有 480p：选 480p 会自动升到 720p；2.6-flash 只支持 720p / 1080p。"}),
                 "ratio": (RATIOS, {"default": "16:9"}),
-                "duration": ("INT", {"default": 5, "min": 4, "max": 30}),
+                "duration": ("INT", {"default": 5, "min": -1, "max": 30, "tooltip": "秒（4–30）；-1 = 智能时长（视频编辑 / edit 必须为 -1，输出跟随待编辑视频）。有 length 时先按帧数换算为秒，edit 模式仍强制 -1。"}),
                 "width": ("INT", {"default": 0, "min": 0, "max": 4096,
                                   "tooltip": "0 = 用 ratio；由流程按画布比例推导时填这里（两者都要 >0），会自动映射到最接近的 ratio 与分辨率档。"}),
                 "height": ("INT", {"default": 0, "min": 0, "max": 4096}),
@@ -221,7 +223,7 @@ class ArkVideo:
                 "ref_image2": ("IMAGE",),
                 "ref_image3": ("IMAGE",),
                 "ref_video_url": ("STRING", {"default": "", "tooltip": "参考视频：公网 HTTPS 直链或 asset://<素材ID>。方舟不接受内联视频、也不支持用 Bearer Key 直接上传本地文件（要进素材库得走 OpenAPI 签名）。\n本地文件请用 ref_video_path，经 OpenList 上传到百度网盘后自动换成签名直链。"}),
-                "ref_video_path": ("STRING", {"default": "", "tooltip": "本地参考视频（MP4/MOV，2–30 秒，≤200MB）：绝对路径或 ComfyUI input 目录下的文件名。填了会先经 OpenList 上传到百度网盘，再用返回的签名直链；与 ref_video_url 二选一，仅「参考素材」模式生效。需先在 插件设置 → OpenList 配置地址与 Token。"}),
+                "ref_video_path": ("STRING", {"default": "", "tooltip": "本地参考视频（MP4/MOV，2–30 秒，≤200MB）：绝对路径或 ComfyUI input 目录下的文件名。相同内容的视频复用已上传的文件（内容寻址）；填了会先经 OpenList 上传到百度网盘，再用返回的签名直链；与 ref_video_url 二选一，仅「参考素材」或「视频编辑 / edit」模式生效。需先在 插件设置 → OpenList 配置地址与 Token。"}),
                 "ref_audio_url": ("STRING", {"default": "", "tooltip": "参考音频：公网 HTTPS / asset://<素材ID> / 已内联的 data:audio/...;base64。"}),
                 "ref_audio_path": ("STRING", {"default": "", "tooltip": "或填本地 WAV/MP3 路径（≤15MB），节点会内联成 data URL —— 音频是方舟唯一允许内联的媒体。"}),
             },
@@ -277,14 +279,21 @@ class ArkVideo:
         if local_video and hosted_video:
             raise ArkError("参考视频二选一：ref_video_url（已托管的公网直链）或 ref_video_path（本地文件走 OpenList 上传），不要同时填。")
         uploaded_video = None
+        edit_mode = mode.startswith("视频编辑")
         if local_video:
-            if not mode.startswith("参考"):
-                raise ArkError("ref_video_path 只在「参考素材 / reference」模式下生效；其它模式请留空。")
+            if not (mode.startswith("参考") or edit_mode):
+                raise ArkError("ref_video_path 只在「参考素材 / reference」或「视频编辑 / edit」模式下生效；其它模式请留空。")
             uploaded_video, hosted_video = upload_reference_video(local_video)
+        if edit_mode and not hosted_video:
+            raise ArkError("视频编辑模式需要一段待编辑视频：请填 ref_video_path（本地文件走 OpenList 上传）或 ref_video_url。")
         ratio_value = ratio_for(width, height, ratio)
         model_name = model_id(model, custom_model)
         resolution_value = supported_resolution(model_name, resolution_for(width, height, resolution))
         seconds = duration_for(length, duration, fps)
+        if edit_mode:
+            # Seedance 2.6 edit: ratio must be adaptive, duration must be -1 (output follows source)
+            ratio_value = "adaptive"
+            seconds = -1
         first_frame_mode = mode in (MODES[1], MODES[2])
         payload: dict[str, Any] = {
             "model": model_name,
@@ -308,6 +317,8 @@ class ArkVideo:
             # For first-frame / first+last, Ark derives the ratio from the image
             # and rejects an explicit one (400 InvalidParameter.TaskTypeConstraint).
             payload["ratio"] = ratio_value
+        if edit_mode:
+            payload["omni_reference_task_type"] = "edit"
         if int(seed) >= 0:
             payload["seed"] = int(seed)
         payload = merge_extra(payload, extra_json)
@@ -331,6 +342,7 @@ class ArkVideo:
                 "base_url": chosen.base_url,
                 "model": payload["model"],
                 "task_id": task_id,
+                "task_type": "edit" if edit_mode else "reference",
                 "path": str(path),
                 "resolution": resolution_value,
                 "ratio": ratio_value,

@@ -14,7 +14,7 @@ ArkFlex
 | `ArkImage` | Volcengine Ark **Seedream** images (text-to-image / image-to-image) | Settings → **方舟 Ark** |
 | `OpenAIImage` | **any OpenAI-compatible image API** (third-party relays, `/v1`) | Settings → **OpenAI 兼容** |
 | `ArkVideo` | Volcengine Ark **Seedance** video (text / first frame / first+last / reference; local reference clips can go through OpenList) | Settings → **方舟 Ark** + **OpenList（网盘中转）** |
-| `SandVideo` | **Sand AI Magi** video (same four modes) | Settings → **Sand AI** |
+| `SandVideo` | **Sand AI Magi** video (same four modes; local reference video uses OpenList content-addressed reuse → signed URL; reference audio uses Sand asset upload) | Settings → **Sand AI** + **OpenList（网盘中转）** |
 | `SandBatchSubmit` / `SandBatchFetch` / `SandBatchStatus` | **Sand AI offline batches** (¥0.3/s, three stages) | Settings → **Sand AI** |
 | `HappyWanVideo` | **Aliyun Model Studio HappyWan** video (text / frames / references / edit / extend) | Settings → **阿里云百炼** |
 
@@ -135,7 +135,7 @@ Start with `json`; if an image-to-image call returns 400 / 415 / "unsupported", 
 ComfyUI has no dynamic input-socket count, so both video nodes reach an **unbounded** number of reference images like this:
 
 1. **Pass a batch.** Each of `ref_image1..3` accepts an `ImageBatch` chain (or anything emitting a batch IMAGE). The node expands the batch frame by frame — 5 frames in one socket means 5 reference images, and all sockets accumulate. The service allows 10 per task; more is refused before submission, so nothing is billed.
-2. **Reference video / audio** (`SandVideo` only). Video has no base64 form, so a local file (`ref_video_path` / `ref_audio_path`) is first posted to `/v1/assets` and then referenced as `asset://<id>`; a public HTTPS URL or an existing `asset://` id can be supplied instead. Limits: MP4/MOV ≤200MB, 2–30s; WAV/MP3 ≤15MB, 2–30s.
+2. **Reference video / audio** (`SandVideo`). A local **video** (`ref_video_path`) uses the same shared OpenList content-addressed upload as ArkVideo / HappyWanVideo: an existing copy is reused with a fresh signed URL, and only a missing file is uploaded; the signed HTTPS URL is passed as `reference_video` (mutually exclusive with `ref_video_url`, reference mode only). A local **audio** file (`ref_audio_path`) is still posted to `/v1/assets` and referenced as `asset://<id>`. Public HTTPS URLs or existing `asset://` ids work for both. Limits: MP4/MOV ≤200MB, 2–30s; WAV/MP3 ≤15MB, 2–30s.
 3. **Mixing rules.** `参考素材 / reference` accepts images + video + audio together; `首帧` / `首尾帧` refuse any reference media — checked locally as well as by the service.
 
 ## Ark (Seedance) reference video: supported, but it needs a URL first
@@ -164,7 +164,7 @@ Ark's omni-reference task takes the same two part shapes as images:
 `ArkVideo` accepts `ref_video_path` (absolute path, or a filename inside ComfyUI's `input` directory) as an alternative to `ref_video_url` in `参考素材 / reference` mode. Before submitting the task the node:
 
 1. checks the local file (`.mp4` / `.mov`, 2–30 s and ≤200 MB are Ark's rules; the node checks suffix and size);
-2. `PUT`s it to your OpenList instance (`/api/fs/put`) under the configured remote directory, with a unique `arkflex-xxxxxxxx-<name>.mp4` filename;
+2. `PUT`s it to your OpenList instance (`/api/fs/put`) under the configured remote directory, under a content-addressed name `arkflex-<sha256[:24]>.mp4`: every call first asks OpenList for a fresh signed URL at that path and **reuses the existing file without re-uploading**; only when it is missing (or was deleted manually) does the node `PUT` the bytes (`Overwrite: false`, never overwrites). The plugin never deletes Netdisk files; cleanup stays manual;
 3. calls `/api/fs/get` and uses the returned **signed proxy link** as `content[].video_url.url`.
 
 Configure it once in **Settings → OpenList（网盘中转）**: OpenList URL (for example `https://pan.example.com:8105`, must be publicly reachable over HTTPS so Volcengine can pull from it), admin token (`docker exec openlist ./openlist admin token` on the OpenList host), and upload directory (default `/baidu`; that is the OpenList mount point. When the storage root is already the Netdisk folder `/ArkFlex` as in the bundled setup, files sit directly under `/baidu` — writing `/baidu/ArkFlex` would create an extra nested `ArkFlex` folder). The OpenList storage must have **网页代理/Web proxy enabled** so OpenList itself fetches from Baidu. Keep the OpenList site URL set to the public HTTPS origin with port, otherwise the returned link points at `localhost`. Files stay in the Netdisk folder; delete them there when no longer needed. `ref_video_path` and `ref_video_url` are mutually exclusive.
@@ -220,7 +220,7 @@ Sand AI serves a **Volcengine-Ark-compatible** surface at `api.sandai.cn/compati
 | `ratio` | forbidden in first-frame modes (400) | **required on every task** |
 | Extras | `generate_audio` | same, plus `enhance_prompt` |
 | Terminal states | `failed` | also `expired` (handled as a failure) |
-| Reference media | images as data URLs | images as data URLs; **video/audio have no inline form**, so the node uploads a local file to `POST /v1/assets` and references `asset://<id>` (a public URL also works). 10 reference images per task |
+| Reference media | images as data URLs | images as data URLs; local **video** goes through the shared OpenList content-addressed reuse → signed HTTPS URL (public URL / existing asset:// also works); local **audio** still uploads to `POST /v1/assets` and references `asset://<id>`. 10 reference images per task |
 
 The docs also describe an **offline batch** API (`/v2/batches`: JSONL upload, idle-capacity scheduling, per-row billing, 1h–168h completion window). That one does not belong in a node graph — it is not a synchronous result. Use HTTP/scripts for batches; `SandVideo` uses the online `POST /v2/generations` (i.e. the Ark-compatible task endpoint).
 

@@ -85,6 +85,23 @@ def task_type_for(mode: str) -> str:
     return "auto"
 
 
+def effective_timeout(seconds: int, timeout: float = 0) -> float:
+    """Adaptive wait floor from the observed HappyWan edit run.
+
+    Measured: a 30 s / 1080P edit was accepted at 16:45:46 and finished at
+    17:37:09 = 3083 s (about 51 min). A fixed 1800 s / 2400 s wait aborts while
+    the server task is still running. The floor scales with clip seconds so
+    short clips keep fast failure detection while long edits are not cut off.
+    """
+    secs = max(MIN_SECONDS, min(MAX_SECONDS, int(seconds or 0)))
+    floor = 600 + 150 * secs
+    try:
+        given = float(timeout or 0)
+    except (TypeError, ValueError):
+        given = 0.0
+    return float(max(given, floor))
+
+
 def seconds_for(length: int, duration: int, fps: int = 24) -> int:
     """帧数优先，否则用 duration 秒；夹进 2–45。"""
     frames = int(length or 0)
@@ -260,7 +277,7 @@ class HappyWanVideo:
                 "base_url_override": PROFILE_INPUTS["base_url_override"],
                 "api_key_override": PROFILE_INPUTS["api_key_override"],
                 "poll_seconds": ("INT", {"default": 15, "min": 2, "max": 120}),
-                "timeout": COMMON_OPTIONS["timeout"],
+                "timeout": ("INT", {"default": 3600, "min": 30, "max": 14400, "tooltip": "最长等待秒数（下限）；节点会按视频秒数自动保底：max(timeout, 600 + 150 × 秒数)。实测 30 秒 1080P 编辑约 51 分钟完成，30 秒任务保底 5100 秒（85 分钟）；13 秒保底 2550 秒；45 秒保底 7350 秒。"}),
                 "extra_json": COMMON_OPTIONS["extra_json"],
             },
             "optional": {
@@ -353,7 +370,8 @@ class HappyWanVideo:
         payload = merge_extra(payload, extra_json)
 
         task_id = client.submit_dashscope_task(payload)
-        task = client.wait_dashscope_task(task_id, poll_seconds=float(poll_seconds), timeout=float(timeout))
+        wait_timeout = effective_timeout(seconds, timeout)
+        task = client.wait_dashscope_task(task_id, poll_seconds=float(poll_seconds), timeout=wait_timeout)
         output = task.get("output") if isinstance(task.get("output"), dict) else {}
         video_url = output.get("video_url")
         if not isinstance(video_url, str) or not video_url:
@@ -374,6 +392,7 @@ class HappyWanVideo:
                 "task_id": task_id,
                 "mode": mode,
                 "task_type": payload["parameters"]["reference_task_type"],
+                "wait_timeout_seconds": wait_timeout,
                 "path": str(path),
                 "resolution": payload["parameters"]["resolution"],
                 "ratio": payload["parameters"]["ratio"],

@@ -10,13 +10,13 @@ Only the standard library is used so the pack still runs without dependencies.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
-from uuid import uuid4
 
 from .config import openlist_config
 from .errors import ArkError
@@ -149,8 +149,31 @@ class OpenListClient:
         return absolute
 
 
+def _sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while True:
+            chunk = stream.read(chunk_size)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _is_not_found(error: Exception) -> bool:
+    """OpenList reports a missing fs/get entry as code=500 "object not found"."""
+    text = str(error).lower()
+    return "not found" in text or "不存在" in text or "no such file" in text
+
+
 def upload_reference_video(local_path: str, *, config: dict[str, Any] | None = None) -> tuple[str, str]:
-    """Upload one local reference video to OpenList; return (remote_path, signed_url)."""
+    """Return (remote_path, signed_url), reusing an already-hosted copy when possible.
+
+    The remote name is content-addressed: ``arkflex-<sha256[:24]><suffix>``.
+    On every call we first ask OpenList for a fresh signed URL of that path;
+    only when the file is missing do we upload it (Overwrite:false).  Files are
+    never deleted here — cleanup is left to the user's Netdisk policy.
+    """
     path = resolve_local_video(local_path)
     suffix = path.suffix.lower()
     if suffix not in VIDEO_SUFFIXES:
@@ -164,8 +187,18 @@ def upload_reference_video(local_path: str, *, config: dict[str, Any] | None = N
     settings = openlist_config(config)
     client = OpenListClient(settings["base_url"], settings["token"])
     directory = settings["remote_dir"].rstrip("/") or ""
-    filename = f"arkflex-{uuid4().hex[:8]}-{_safe_stem(path.stem)}{suffix}"
+    digest = _sha256_file(path)
+    filename = f"arkflex-{digest[:24]}{suffix}"
     remote_path = f"{directory}/{filename}"
+
+    # 同内容复用：先向 OpenList 要这个内容寻址路径的最新签名直链。
+    try:
+        return remote_path, client.raw_url(remote_path)
+    except ArkError as error:
+        if not _is_not_found(error):
+            raise
+
+    # 网盘里还没有这份文件（或已被手动删除）才上传；Overwrite:false 防止覆盖。
     client.upload_file(path, remote_path)
     try:
         url = client.raw_url(remote_path)
