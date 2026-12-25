@@ -37,6 +37,10 @@ ARK_BASE_URLS = {ARK_STANDARD: STANDARD_BASE_URL, ARK_PLAN: AGENT_PLAN_BASE_URL}
 SAND_BASE_URL = "https://api.sandai.cn/compatible/ark/api/v3"
 SAND = "sand"
 
+#: OpenList：把本地参考视频上传到网盘，并换回可被 Seedance 拉取的签名直链。
+OPENLIST = "openlist"
+OPENLIST_REMOTE_DIR_DEFAULT = "/baidu"
+
 #: Aliyun Model Studio (百炼) Hosted Wan / HappyWan.
 #: 这套模型**只支持业务空间专属域名** `{WorkspaceId}.{region}.maas.aliyuncs.com`，
 #: 公共域名 dashscope.aliyuncs.com 不能用于它。WorkspaceId 属于用户环境信息，只存本机
@@ -335,6 +339,23 @@ def sand_models(config: dict[str, Any] | None = None) -> dict[str, str]:
     if isinstance(value, str) and value.strip():
         out["video"] = value.strip()
     return out
+
+
+def openlist_config(config: dict[str, Any] | None = None) -> dict[str, str]:
+    """`openlist.base_url` / `.token` / `.remote_dir`（只存在本机 config.json）。
+
+    base_url 是用户自己的 OpenList 公网地址（例如 https://pan.example.com:8105）；
+    token 是 OpenList 管理员令牌。两者都不在仓库里写死默认值。
+    """
+    cfg = loaded_config() if config is None else migrate(config)
+    section = cfg.get(OPENLIST) if isinstance(cfg.get(OPENLIST), dict) else {}
+    base = str(section.get("base_url") or "").strip().rstrip("/")
+    token = str(section.get("token") or "").strip()
+    remote_dir = str(section.get("remote_dir") or "").strip() or OPENLIST_REMOTE_DIR_DEFAULT
+    if not remote_dir.startswith("/"):
+        remote_dir = "/" + remote_dir
+    remote_dir = remote_dir.rstrip("/") or "/"
+    return {"base_url": base, "token": token, "remote_dir": remote_dir}
 
 
 def resolve(

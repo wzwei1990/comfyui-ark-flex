@@ -23,6 +23,7 @@ from .config import (
     ARK_STANDARD,
     CONFIG_PATH,
     OPENAI_PROFILE,
+    OPENLIST,
     REFS_MODES,
     SAND,
     ark_models,
@@ -32,6 +33,7 @@ from .config import (
     ark_endpoints,
     dashscope_endpoints,
     dashscope_models,
+    openlist_config,
     sand_endpoints,
     sand_models,
 )
@@ -96,6 +98,9 @@ def write_settings(
     openai_api_key: str | None = None,
     openai_refs_mode: str | None = None,
     openai_model: str | None = None,
+    openlist_base_url: str | None = None,
+    openlist_token: str | None = None,
+    openlist_remote_dir: str | None = None,
     image_default: str | None = None,
     video_default: str | None = None,
     path: Path | None = None,
@@ -189,6 +194,23 @@ def write_settings(
             else:
                 entry.pop(key, None)
 
+    if any(v is not None for v in (openlist_base_url, openlist_token, openlist_remote_dir)):
+        section = _section(config, OPENLIST)
+        for key, value in (
+            ("base_url", openlist_base_url),
+            ("token", openlist_token),
+            ("remote_dir", openlist_remote_dir),
+        ):
+            if value is None:
+                continue
+            text = value.strip()
+            if key == "base_url":
+                text = text.rstrip("/")
+            if text:
+                section[key] = text
+            else:
+                section.pop(key, None)
+
     if image_default is not None or video_default is not None:
         known = set(ark_endpoints(config)) | set(openai_endpoints(config)) | set(sand_endpoints(config)) | set(dashscope_endpoints(config))
         section = _section(config, "defaults")
@@ -213,6 +235,7 @@ def presence(path: Path | None = None) -> dict[str, Any]:
     entry = openai.get(OPENAI_PROFILE)
     sand = sand_endpoints(config).get(SAND)
     ds = dashscope_endpoints(config).get(DASHSCOPE)
+    ol = openlist_config(config)
     return {
         "ark": {
             "standard": bool(ark.get(ARK_STANDARD) and ark[ARK_STANDARD].api_key),
@@ -236,6 +259,11 @@ def presence(path: Path | None = None) -> dict[str, Any]:
             "apiKey": bool(entry and entry.api_key),
             "refsMode": entry.refs_mode if entry else "json",
             "model": openai_model(config),
+        },
+        "openlist": {
+            "baseUrl": ol["base_url"],
+            "token": bool(ol["token"]),
+            "remoteDir": ol["remote_dir"],
         },
         "defaults": {
             "image": (config.get("defaults") or {}).get("image") or ARK_STANDARD,

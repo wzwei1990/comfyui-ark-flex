@@ -13,7 +13,7 @@ ArkFlex
 | --- | --- | --- |
 | `ArkImage` | 火山方舟 **Seedream** 图片（文生图 / 图生图） | 设置 → **方舟 Ark** |
 | `OpenAIImage` | **任何 OpenAI 兼容图片接口**（apiyi 等中转、官方 `/v1`） | 设置 → **OpenAI 兼容** |
-| `ArkVideo` | 火山方舟 **Seedance** 视频（文生 / 首帧 / 首尾帧 / 参考素材） | 设置 → **方舟 Ark** |
+| `ArkVideo` | 火山方舟 **Seedance** 视频（文生 / 首帧 / 首尾帧 / 参考素材；本地参考视频可经 OpenList 上传网盘） | 设置 → **方舟 Ark** + **OpenList（网盘中转）** |
 | `SandVideo` | **Sand AI Magi** 视频（同四种模式） | 设置 → **Sand AI** |
 | `SandBatchSubmit` / `SandBatchFetch` / `SandBatchStatus` | **Sand AI 离线批量**（0.3 元/秒，三段式） | 设置 → **Sand AI** |
 | `HappyWanVideo` | **阿里云百炼 HappyWan** 视频（文生 / 首尾帧 / 参考素材 / 编辑 / 延长） | 设置 → **阿里云百炼** |
@@ -161,6 +161,16 @@ ComfyUI 没有"动态数量的输入口"，所以两个视频节点都按下面�
 | 真人脸 | **不接受含真人人脸的参考图/视频**（平台另有预置虚拟人像 / 授权素材方案；3D 角色脸不受影响） |
 
 **本地视频怎么办**：Seedance-2.6 / 2.6-flash 仍然不行——创建任务接口的参考视频只收公网 URL 或 `asset://<素材ID>`，不接受 Base64 或本地文件字节。方舟没有"用一个 Bearer Key 直接上传媒体"的接口——进 `asset://` 要走**素材库 OpenAPI**（`CreateAssetGroup` + `CreateAsset`，AK/SK 签名、异步入库、而且要求传入的是公网 URL，不接受 base64）。所以 `ArkVideo` 的 `ref_video_url` 只收公网 URL / 已有的 `asset://`；**本地视频想用，先自己托管成 HTTPS 直链**。参考音频不受这个限制——`ref_audio_path` 会直接内联。
+
+### 本地参考视频经 OpenList 上传（可选）
+
+`ArkVideo` 在「参考素材 / reference」模式下新增了 `ref_video_path`（绝对路径，或 ComfyUI `input` 目录下的文件名），与 `ref_video_url` 二选一。提交任务前节点会：
+
+1. 检查本地文件（方舟要求 mp4/mov、2–30 秒、≤200MB；节点本地会检查后缀和大小）；
+2. `PUT /api/fs/put` 上传到你的 OpenList，目标目录用唯一文件名 `arkflex-xxxxxxxx-<原名>.mp4`，不会覆盖网盘里的同名文件；
+3. `POST /api/fs/get` 取回**带签名的代理直链**，填进 `content[].video_url.url` 交给 Seedance。
+
+在 **设置 → OpenList（网盘中转）** 配置一次：OpenList 公网地址（例如 `https://pan.example.com:8105`，必须 HTTPS 且火山方舟能访问）、管理员令牌（在部署 OpenList 的机器执行 `docker exec openlist ./openlist admin token`）、上传目录（默认 `/baidu`，即 OpenList 挂载点。若存储根目录已经指到网盘 `/ArkFlex`，文件直接在 `/baidu` 下；写成 `/baidu/ArkFlex` 会在网盘里多套一层 `ArkFlex` 空文件夹）。OpenList 里该存储必须开启**网页代理**，由它带百度 UA 回源；OpenList 后台「站点 URL」要填带端口的公网地址，否则生成的直链会是 localhost。上传后的文件会留在网盘目录里，不用了自己在网盘/OpenList 里删除。
 
 ## 阿里云百炼 HappyWan：业务空间专属域名 + 大写状态
 

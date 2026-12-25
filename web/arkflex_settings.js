@@ -139,6 +139,7 @@ const SECRETS = [
   ["Ark.StandardApiKey", "arkStandard"],
   ["Ark.PlanApiKey", "arkPlan"],
   ["OpenAI.ApiKey", "openaiApiKey"],
+  ["OpenList.Token", "openlistToken"],
 ];
 
 app.registerExtension({
@@ -329,6 +330,40 @@ app.registerExtension({
         void adoptVisible("arkVideoModel", value);
       },
     },
+    {
+      id: "OpenList.BaseUrl",
+      name: "OpenList 地址（base_url）",
+      category: ["OpenList（网盘中转）", "连接", "OpenList 地址（base_url）"],
+      type: "text",
+      defaultValue: "",
+      tooltip: "你自己部署的 OpenList 公网地址，例如 https://pan.example.com:8105（不要填 /@manage 或 /p/...）。ArkVideo 的 ref_video_path 会先把本地视频上传到网盘，再用 OpenList 的签名直链交给 Seedance。",
+      onChange(value) {
+        void adoptVisible("openlistBaseUrl", value);
+      },
+    },
+    {
+      id: "OpenList.Token",
+      name: "管理员令牌（Token）",
+      category: ["OpenList（网盘中转）", "连接", "管理员令牌（Token）"],
+      type: "text",
+      defaultValue: "",
+      tooltip: "OpenList 管理员 token：在服务器上执行 docker exec openlist ./openlist admin token 获取。粘贴即保存到 config.json；不填任何视频直链给插件以外的人。",
+      attrs: { autocomplete: "off" },
+      onChange(value) {
+        void adoptSecret("OpenList.Token", "openlistToken", value);
+      },
+    },
+    {
+      id: "OpenList.RemoteDir",
+      name: "上传目录（OpenList 内路径）",
+      category: ["OpenList（网盘中转）", "视频", "上传目录（OpenList 内路径）"],
+      type: "text",
+      defaultValue: "/baidu",
+      tooltip: "参考视频上传到 OpenList 的哪个目录，必须已真实存在。默认 /baidu（OpenList 挂载点）。若 OpenList 存储的根目录已经指到网盘 /ArkFlex，这里就只填 /baidu；写成 /baidu/ArkFlex 会在网盘里多套一层空文件夹。",
+      onChange(value) {
+        void adoptVisible("openlistRemoteDir", value);
+      },
+    },
   ],
 
   async setup() {
@@ -349,6 +384,7 @@ app.registerExtension({
       const sand = body?.sand || {};
       const ds = body?.dashscope || {};
       const openai = body?.openai || {};
+      const ol = body?.openlist || {};
       const defaults = body?.defaults || {};
       // 记下服务端真值：之后任何"没变化的 blur"都不会写回旧值
       Object.assign(known, {
@@ -365,6 +401,9 @@ app.registerExtension({
         openaiModel: openai.model,
         arkImageModel: ark.imageModel,
         arkVideoModel: ark.videoModel,
+        openlistBaseUrl: ol.baseUrl,
+        openlistRemoteDir: ol.remoteDir,
+        openlistToken: ol.token ? "saved" : "",
       };
       for (const [key, value] of Object.entries(serverValues)) {
         if (typeof value === "string") known[key] = value;
@@ -382,6 +421,8 @@ app.registerExtension({
       setIfDifferent("DashScope.BaseUrl", ds.baseUrl);
       setIfDifferent("DashScope.VideoModel", ds.videoModel);
       setIfDifferent("Sand.VideoModel", sand.videoModel);
+      setIfDifferent("OpenList.BaseUrl", ol.baseUrl);
+      setIfDifferent("OpenList.RemoteDir", ol.remoteDir);
       if (typeof openai.refsMode === "string" && openai.refsMode) {
         app.ui.settings.setSettingValue("OpenAI.RefsMode", openai.refsMode);
       }
@@ -391,6 +432,7 @@ app.registerExtension({
         ["Sand.ApiKey", sand.apiKey],
         ["DashScope.ApiKey", ds.apiKey],
         ["OpenAI.ApiKey", openai.apiKey],
+        ["OpenList.Token", ol.token],
       ]) {
         if (saved && app.ui.settings.getSettingValue(id, "") !== MARKER) {
           app.ui.settings.setSettingValue(id, MARKER);

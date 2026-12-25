@@ -7,6 +7,7 @@ from typing import Any
 
 from ..ark.config import ARK
 from ..ark.errors import ArkError
+from ..ark.openlist import upload_reference_video
 from .common import (
     COMMON_OPTIONS,
     PROFILE_INPUTS,
@@ -219,7 +220,8 @@ class ArkVideo:
                 "ref_image1": ("IMAGE", {"tooltip": "可接批次（ImageBatch）：批次里的每一帧都会成为一张参考图。Seedance-2.6 / 2.5 上限 30 张，2.6-flash / 2.5-flash 10 张，2.0 系列 9 张。"}),
                 "ref_image2": ("IMAGE",),
                 "ref_image3": ("IMAGE",),
-                "ref_video_url": ("STRING", {"default": "", "tooltip": "参考视频：公网 HTTPS 直链或 asset://<素材ID>。方舟不接受内联视频、也不支持用 Bearer Key 直接上传本地文件（要进素材库得走 OpenAPI 签名）。"}),
+                "ref_video_url": ("STRING", {"default": "", "tooltip": "参考视频：公网 HTTPS 直链或 asset://<素材ID>。方舟不接受内联视频、也不支持用 Bearer Key 直接上传本地文件（要进素材库得走 OpenAPI 签名）。\n本地文件请用 ref_video_path，经 OpenList 上传到百度网盘后自动换成签名直链。"}),
+                "ref_video_path": ("STRING", {"default": "", "tooltip": "本地参考视频（MP4/MOV，2–30 秒，≤200MB）：绝对路径或 ComfyUI input 目录下的文件名。填了会先经 OpenList 上传到百度网盘，再用返回的签名直链；与 ref_video_url 二选一，仅「参考素材」模式生效。需先在 插件设置 → OpenList 配置地址与 Token。"}),
                 "ref_audio_url": ("STRING", {"default": "", "tooltip": "参考音频：公网 HTTPS / asset://<素材ID> / 已内联的 data:audio/...;base64。"}),
                 "ref_audio_path": ("STRING", {"default": "", "tooltip": "或填本地 WAV/MP3 路径（≤15MB），节点会内联成 data URL —— 音频是方舟唯一允许内联的媒体。"}),
             },
@@ -256,6 +258,7 @@ class ArkVideo:
         ref_video_url: str = "",
         ref_audio_url: str = "",
         ref_audio_path: str = "",
+        ref_video_path: str = "",
     ):
         client, chosen = client_for(
             ARK,
@@ -269,6 +272,15 @@ class ArkVideo:
                 f"视频只支持火山方舟入口；「{chosen.name}」不是方舟连接（{chosen.base_url}）。"
                 "请给视频节点选 standard 或 agent-plan。"
             )
+        local_video = (ref_video_path or "").strip()
+        hosted_video = (ref_video_url or "").strip()
+        if local_video and hosted_video:
+            raise ArkError("参考视频二选一：ref_video_url（已托管的公网直链）或 ref_video_path（本地文件走 OpenList 上传），不要同时填。")
+        uploaded_video = None
+        if local_video:
+            if not mode.startswith("参考"):
+                raise ArkError("ref_video_path 只在「参考素材 / reference」模式下生效；其它模式请留空。")
+            uploaded_video, hosted_video = upload_reference_video(local_video)
         ratio_value = ratio_for(width, height, ratio)
         model_name = model_id(model, custom_model)
         resolution_value = supported_resolution(model_name, resolution_for(width, height, resolution))
@@ -282,8 +294,8 @@ class ArkVideo:
                 first_frame=first_frame,
                 last_frame=last_frame,
                 refs=[ref_image1, ref_image2, ref_image3],
-                # 视频只能给公网 URL 或 asset://；音频还允许本地文件内联。
-                ref_video=(ref_video_url or "").strip(),
+                # 本地视频先经 OpenList 上传换签名直链；也接受用户已托管的 URL / asset://。
+                ref_video=hosted_video,
                 ref_audio=(ref_audio_url or "").strip()
                 or (audio_file_to_data_url(ref_audio_path.strip()) if (ref_audio_path or "").strip() else ""),
             ),
@@ -328,6 +340,8 @@ class ArkVideo:
                     1 for part in payload.get("content", []) if part.get("role") == "reference_image"
                 ),
                 "reference_video": any(part.get("role") == "reference_video" for part in payload.get("content", [])),
+                "reference_video_source": "openlist" if uploaded_video else ("url" if hosted_video else None),
+                "reference_video_openlist_path": uploaded_video,
                 "reference_audio": any(part.get("role") == "reference_audio" for part in payload.get("content", [])),
             },
             ensure_ascii=False,

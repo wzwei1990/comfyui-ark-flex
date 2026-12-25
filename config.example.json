@@ -23,6 +23,11 @@
       "model": ""
     }
   },
+  "openlist": {
+    "base_url": "",
+    "token": "",
+    "remote_dir": "/baidu"
+  },
   "defaults": {
     "image": "standard",
     "video": "standard"

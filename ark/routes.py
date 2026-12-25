@@ -27,6 +27,9 @@ _FIELDS = {
     "openaiApiKey": "openai_api_key",
     "openaiRefsMode": "openai_refs_mode",
     "openaiModel": "openai_model",
+    "openlistBaseUrl": "openlist_base_url",
+    "openlistToken": "openlist_token",
+    "openlistRemoteDir": "openlist_remote_dir",
     "imageDefault": "image_default",
     "videoDefault": "video_default",
 }
