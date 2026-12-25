@@ -15,7 +15,7 @@ import urllib.request
 from dataclasses import replace
 from typing import Any
 
-from ..ark.config import ARK, CUSTOM, OPENAI, profile_names, resolve
+from ..ark.config import ARK, CUSTOM, OPENAI, profile_names, resolve, openai_model, ark_models, loaded_config
 from ..ark.errors import ArkError
 from .common import (
     COMMON_OPTIONS,
@@ -24,6 +24,7 @@ from .common import (
     profile_input,
     merge_extra,
     model_id,
+    AUTO_MODEL,
     tensor_to_png,
 )
 
@@ -211,15 +212,13 @@ class ArkImage:
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:
-        from ..ark.config import ark_models, loaded_config
-
         default_model = ark_models(loaded_config())["image"]
-        options = IMAGE_MODELS if default_model in IMAGE_MODELS else [default_model, *IMAGE_MODELS]
+        options = [AUTO_MODEL, *(IMAGE_MODELS if default_model in IMAGE_MODELS else [default_model, *IMAGE_MODELS])]
         return {
             "required": {
                 "profile": profile_input("image"),
                 "prompt": ("STRING", {"default": "", "multiline": True}),
-                "model": (options, {"default": default_model}),
+                "model": (options, {"default": default_model, "tooltip": "具体模型版本在 ArkFlex 设置 → 方舟 Ark 的「默认图片模型」里选；Studio 清单统一传「跟随插件设置 / auto」。"}),
                 "size": (SIZES, {"default": SIZES[0]}),
                 "width": ("INT", {"default": 0, "min": 0, "max": 4096,
                                   "tooltip": "0 = 用 size 预设；由流程按画布比例推导时填这里（两者都要 >0）。"}),
@@ -269,7 +268,7 @@ class ArkImage:
             base_url_override=base_url_override,
             api_key_override=api_key_override,
         )
-        model_name = model_id(model, custom_model)
+        model_name = model_id(model, custom_model, ark_models(loaded_config())["image"])
         pixels = resolve_size(size, width, height, kind=ARK)
         refs = [image for image in (image1, image2, image3, image4) if image is not None]
         if refs and endpoint.refs_mode == "none":
@@ -325,7 +324,7 @@ class OpenAIImage:
         return {
             "required": {
                 "prompt": ("STRING", {"default": "", "multiline": True}),
-                "model": ("STRING", {"default": model, "tooltip": "接口方的模型名（形如 gpt-image-…），以你的中转说明为准。"}),
+                "model": ("STRING", {"default": model, "tooltip": "接口方的模型名；Studio 清单统一传「跟随插件设置 / auto」，实际用 ArkFlex 设置 → OpenAI 兼容 里的默认图片模型。"}),
                 "size": ("STRING", {"default": "1024x1024", "tooltip": "也常写作 1024x1536；部分接口只接受固定尺寸。"}),
                 "width": ("INT", {"default": 0, "min": 0, "max": 4096,
                                   "tooltip": "两者都 >0 时覆盖 size（由画布比例推导时用）。"}),
@@ -374,7 +373,7 @@ class OpenAIImage:
         )
         mode = refs_mode if refs_mode in ("json", "multipart", "none") else endpoint.refs_mode
         endpoint = replace(endpoint, refs_mode=mode)
-        model_name = model_id(model, "")
+        model_name = model_id(model, "", openai_model(loaded_config()))
         pixels = resolve_size(size, width, height, kind=OPENAI)
         refs = [image for image in (image1, image2, image3, image4) if image is not None]
         blobs = _generate(

@@ -35,6 +35,7 @@ from .common import (
     collect_ref_images,
     merge_extra,
     model_id,
+    AUTO_MODEL,
     output_dir,
     profile_input,
     safe_stem,
@@ -89,7 +90,7 @@ def build_batch_body(
         raise ArkError("这一行是空的：要么写提示词，要么接参考图。")
 
     body: dict[str, Any] = {
-        "model": model_id(model, custom_model),
+        "model": model_id(model, custom_model, sand_models_default()),
         "parts": parts,
         "duration": int(seconds),
         "aspectRatio": ratio,
@@ -192,12 +193,12 @@ class SandBatchSubmit:
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:
         start = sand_models_default()
-        options = SAND_MODELS if start in SAND_MODELS else [start, *SAND_MODELS]
+        options = [AUTO_MODEL, *(SAND_MODELS if start in SAND_MODELS else [start, *SAND_MODELS])]
         return {
             "required": {
                 "profile": profile_input("video", SAND, "sand"),
                 "prompt": ("STRING", {"default": "", "multiline": True}),
-                "model": (options, {"default": start}),
+                "model": (options, {"default": start, "tooltip": "具体模型版本在 ArkFlex 设置 → Sand AI 的「默认视频模型」里选；Studio 清单统一传「跟随插件设置 / auto」。"}),
                 "mode": (BATCH_MODES, {"default": BATCH_MODES[0]}),
                 "ratio": (RATIOS, {"default": "16:9", "tooltip": "输出画幅比例（必传）；adaptive = 让模型自动选比例。"}),
                 "duration": ("INT", {"default": 5, "min": -1, "max": 30, "tooltip": "秒：4–30；-1 = 智能时长（由模型在支持范围内自选）。"}),

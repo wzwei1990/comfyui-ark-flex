@@ -13,6 +13,8 @@ from ..ark.config import ARK, CUSTOM, OPENAI, SAND, defaults, profile_names, res
 from ..ark.errors import ArkError
 
 MAX_SEED = 2**31 - 1
+#: Studio 清单/节点里表示「用插件设置里的默认模型」，不在工作流里写死模型版本。
+AUTO_MODEL = "跟随插件设置 / auto"
 
 PROFILE_TOOLTIPS = {
     ARK: "方舟接入面：standard (/api/v3) 或 agent-plan (/api/plan/v3)；两者 Key 与可访问模型都不通用。",
@@ -76,9 +78,14 @@ def client_for(provider: str, *, kind: str = "image", profile: str | None = None
     return ArkClient(endpoint.base_url, endpoint.api_key), endpoint
 
 
-def model_id(model: str, custom_model: str) -> str:
-    """`custom_model` wins, so a model missing from the list still works."""
-    chosen = (custom_model or "").strip() or (model or "").strip()
+def model_id(model: str, custom_model: str = "", default_model: str = "") -> str:
+    """Resolve the model id: custom_model > concrete model > AUTO_MODEL/blank → plugin default."""
+    chosen = (custom_model or "").strip()
+    if not chosen:
+        picked = (model or "").strip()
+        if not picked or picked == AUTO_MODEL:
+            picked = (default_model or "").strip()
+        chosen = picked
     if not chosen:
         raise ArkError("没有模型：请选择 model，或在 custom_model 里直接填模型 / 端点 id。")
     return chosen

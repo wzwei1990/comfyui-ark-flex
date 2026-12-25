@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ..ark.config import ARK
+from ..ark.config import ARK, ark_models, loaded_config
 from ..ark.errors import ArkError
 from ..ark.openlist import upload_reference_video
 from .common import (
@@ -17,6 +17,7 @@ from .common import (
     profile_input,
     merge_extra,
     model_id,
+    AUTO_MODEL,
     output_dir,
     safe_stem,
     tensor_to_data_url,
@@ -189,12 +190,12 @@ class ArkVideo:
         from ..ark.config import ark_models, loaded_config
 
         default_model = ark_models(loaded_config())["video"]
-        options = VIDEO_MODELS if default_model in VIDEO_MODELS else [default_model, *VIDEO_MODELS]
+        options = [AUTO_MODEL, *(VIDEO_MODELS if default_model in VIDEO_MODELS else [default_model, *VIDEO_MODELS])]
         return {
             "required": {
                 "profile": profile_input("video"),
                 "prompt": ("STRING", {"default": "", "multiline": True}),
-                "model": (options, {"default": default_model}),
+                "model": (options, {"default": default_model, "tooltip": "具体模型版本在 ArkFlex 设置 → 方舟 Ark 的「默认视频模型」里选；Studio 清单统一传「跟随插件设置 / auto」。「自定义 / custom」或 custom_model 可覆盖。"}),
                 "mode": (MODES, {"default": MODES[0]}),
                 "resolution": (RESOLUTIONS, {"default": "720p", "tooltip": "Seedance-2.6 系列没有 480p：选 480p 会自动升到 720p；2.6-flash 只支持 720p / 1080p。"}),
                 "ratio": (RATIOS, {"default": "16:9"}),
@@ -287,7 +288,7 @@ class ArkVideo:
         if edit_mode and not hosted_video:
             raise ArkError("视频编辑模式需要一段待编辑视频：请填 ref_video_path（本地文件走 OpenList 上传）或 ref_video_url。")
         ratio_value = ratio_for(width, height, ratio)
-        model_name = model_id(model, custom_model)
+        model_name = model_id(model, custom_model, ark_models(loaded_config())["video"])
         resolution_value = supported_resolution(model_name, resolution_for(width, height, resolution))
         seconds = duration_for(length, duration, fps)
         if edit_mode:

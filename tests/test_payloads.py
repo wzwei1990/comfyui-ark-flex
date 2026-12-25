@@ -186,6 +186,9 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual(common.model_id("doubao-x", "  "), "doubao-x")
         with self.assertRaises(ArkError):
             common.model_id("", "")
+        self.assertEqual(common.model_id(common.AUTO_MODEL, "", "doubao-default"), "doubao-default")
+        self.assertEqual(common.model_id(common.AUTO_MODEL, "ep-123", "doubao-default"), "ep-123")
+        self.assertEqual(common.model_id("doubao-x", "", "doubao-default"), "doubao-x")
 
     def test_output_names_are_sanitised(self):
         self.assertEqual(common.safe_stem("a b/c..d"), "abc..d")

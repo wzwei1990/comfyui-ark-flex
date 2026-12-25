@@ -33,6 +33,7 @@ from .common import (
     collect_ref_images,
     merge_extra,
     model_id,
+    AUTO_MODEL,
     output_dir,
     profile_input,
     safe_stem,
@@ -218,7 +219,7 @@ def build_payload(
         ratio = "adaptive"
 
     payload: dict[str, Any] = {
-        "model": model_id(model, custom_model),
+        "model": model_id(model, custom_model, dashscope_models()["video"]),
         "input": {},
         "parameters": {
             "reference_task_type": task_type,
@@ -250,12 +251,12 @@ class HappyWanVideo:
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:
         start = dashscope_models()["video"]
-        options = HAPPYWAN_MODELS if start in HAPPYWAN_MODELS else [start, *HAPPYWAN_MODELS]
+        options = [AUTO_MODEL, *(HAPPYWAN_MODELS if start in HAPPYWAN_MODELS else [start, *HAPPYWAN_MODELS])]
         return {
             "required": {
                 "profile": profile_input("video", DASHSCOPE, "dashscope"),
                 "prompt": ("STRING", {"default": "", "multiline": True}),
-                "model": (options, {"default": start}),
+                "model": (options, {"default": start, "tooltip": "具体模型版本在 ArkFlex 设置 → 阿里云百炼 的「默认视频模型」里选；Studio 清单统一传「跟随插件设置 / auto」。"}),
                 "mode": (MODES, {"default": MODES[0],
                                  "tooltip": "模式决定 media 的角色与任务类型；首尾帧与参考素材按官方规则互斥"}),
                 "resolution": (RESOLUTIONS, {"default": "1080P"}),
